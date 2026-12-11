@@ -20,7 +20,7 @@ project makes both of those a single click.
 | Piece | What it does |
 | --- | --- |
 | `odysseus-app` | Command-line launcher. Starts the stack if needed, waits for the UI, then opens it in a Chromium-family browser in `--app` mode with a dedicated profile. Also `--start`, `--stop`, `--status`, `--logs`. |
-| `odysseus.desktop` | Application-menu entry with the Odysseus icon. Right-click actions: *Start Odysseus (without opening a window)* and *Stop Odysseus*. |
+| launcher (`chrome-localhost__-Default.desktop`) | Application-menu entry *Odysseus* with the Odysseus icon. The file is named after the app window's class (see [How it works](#how-it-works)). Right-click actions: *Start Odysseus (without opening a window)* and *Stop Odysseus*. |
 | `odysseus-tray` | Tray icon (StatusNotifierItem): coloured when running, grey when off, blinking while starting or stopping. Left click opens Odysseus, starting it first if it is off. Right click opens the menu. |
 | `odysseus-tray.service` | systemd user service that starts the tray icon at login. |
 
@@ -58,7 +58,7 @@ Everything is installed for your user only, so no root is needed:
 | Where | What |
 | --- | --- |
 | `~/.local/bin/odysseus-app`, `~/.local/bin/odysseus-tray` | the two programs |
-| `~/.local/share/applications/odysseus.desktop` | the launcher |
+| `~/.local/share/applications/chrome-localhost__-Default.desktop` | the launcher, named after the window class |
 | `~/.local/share/icons/hicolor/*/apps/odysseus.png` | the icon, copied from your Odysseus checkout |
 | `~/.config/systemd/user/odysseus-tray.service` | the tray service, enabled and started |
 | `~/.config/odysseus-app/config` | settings |
@@ -126,10 +126,13 @@ re-running `install.sh` rewrites it. Any value can also be set as an environment
   *starting* if the container is up but the UI is not answering yet, *stopped* otherwise. The tray
   polls every 5 seconds.
 - **The app window** is the browser in `--app` mode with its own `--user-data-dir`
-  (`~/.local/share/odysseus-app/browser`). The browser gives that window a fixed class, for example
-  `chrome-localhost__-Default`. `install.sh` writes that class into the launcher as
-  `StartupWMClass`, so the desktop shows the window under the Odysseus icon and groups it with the
-  pinned launcher.
+  (`~/.local/share/odysseus-app/browser`). The browser gives that window a fixed class (its Wayland
+  app_id), for example `chrome-localhost__-Default`. `install.sh` names the launcher file after that
+  class, as the browser does for its own installed web apps. Desktops look up a window's app_id as a
+  desktop file name first, so the window shows the Odysseus icon and groups with the pinned launcher.
+  `StartupWMClass` alone is not enough on Plasma: the window also reports `chromium-browser` as its
+  resource name, which matches the browser's own launcher, so the window would get the browser's
+  icon. Re-running `install.sh` renames launchers from older versions and moves their taskbar pin.
 - **The tray icon** implements StatusNotifierItem and dbusmenu directly over D-Bus with PyGObject. It
   needs no Qt or GTK toolkit and no extra Python packages. Its states are drawn from the Odysseus icon
   (full colour, grey, dimmed).
@@ -139,11 +142,12 @@ re-running `install.sh` rewrites it. Any value can also be set as an environment
 
 ## Troubleshooting
 
-- **The window shows the browser's icon instead of Odysseus's.** The window class did not match
-  `StartupWMClass`. Read the real class (on Plasma: *Window menu → More actions → Configure special
-  window settings*, or `xprop WM_CLASS` on X11), then fix `StartupWMClass` in
-  `~/.local/share/applications/odysseus.desktop`. A window that was already open before installing
-  keeps the old icon until you reopen it.
+- **The window shows the browser's icon instead of Odysseus's.** First reopen the window: a window
+  that was already open before installing keeps its old icon. If the icon is still wrong, the window
+  class differs from the launcher's file name. Read the real class (on Plasma: *Window menu → More
+  actions → Configure special window settings*, or `xprop WM_CLASS` on X11). Then rename the launcher
+  in `~/.local/share/applications/` to `<class>.desktop` and set its `StartupWMClass` to the same
+  value.
 - **"Odysseus did not start"**: the notification gives the log path (`~/.cache/odysseus-app/compose.log`).
   Port conflicts are a common cause. For example, SearXNG uses host port 8080 by default. Change it with
   `SEARXNG_HOST_PORT` in Odysseus's `.env`.

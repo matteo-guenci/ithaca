@@ -75,11 +75,15 @@ if [ -z "$URL" ]; then
 fi
 
 # The browser names an --app window "<prefix>-<host>_<path, / -> _>-<profile>" (Wayland app_id / X11 class).
-# The launcher declares it as StartupWMClass so the desktop matches the window to it (icon, pinning).
+# The launcher file is named after it, as the browser does for its own installed web apps: desktops look
+# a window's app_id up as a desktop file name first. StartupWMClass alone is not enough on Plasma: the
+# window also reports "chromium-browser" as its resource name, which matches the browser's own launcher
+# (StartupWMClass=Chromium-browser), so the window got the browser's icon.
 host=$(sed -E 's#^[a-zA-Z]+://([^/:]+).*#\1#' <<<"$URL")
 path=$(sed -E 's#^[a-zA-Z]+://[^/]*##' <<<"$URL/")
 case "$BROWSER" in brave*) prefix=brave ;; *) prefix=chrome ;; esac
 WMCLASS="$prefix-${host}_${path//\//_}-Default"
+DESKTOP_ID="$WMCLASS.desktop"
 
 mkdir -p "$(dirname "$CONF")"
 {
@@ -87,6 +91,7 @@ mkdir -p "$(dirname "$CONF")"
     printf 'ODYSSEUS_DIR=%q\n' "$DIR"
     printf 'ODYSSEUS_URL=%q\n' "$URL"
     printf 'ODYSSEUS_BROWSER=%q\n' "$BROWSER"
+    printf 'ODYSSEUS_DESKTOP_ID=%q   # launcher file name (matches the window class)\n' "$DESKTOP_ID"
     echo "# ODYSSEUS_ENGINE=podman   # or docker (default: podman if installed)"
     echo "# ODYSSEUS_WAIT=180        # seconds to wait for the web UI after a start"
 } >"$CONF"
@@ -101,7 +106,16 @@ mkdir -p "$APPS"
 # appeared before its themed icon could stay without one until the next login.
 ICON="$ICONS/512x512/apps/odysseus.png"
 sed -e "s#@BIN@#$BIN#g" -e "s#@WMCLASS@#$WMCLASS#g" -e "s#@ICON@#$ICON#g" \
-    share/odysseus.desktop.in >"$APPS/odysseus.desktop"
+    share/odysseus.desktop.in >"$APPS/$DESKTOP_ID"
+# Launchers left by earlier versions (or for another URL): replaced, also in the taskbar. They are
+# deleted only after the taskbar pin has moved, because Plasma drops pins whose file disappears.
+OLD_IDS=(odysseus.desktop)
+OLD_FILES=()
+for f in "$APPS"/chrome-*-Default.desktop "$APPS"/brave-*-Default.desktop "$APPS/odysseus.desktop"; do
+    [ -f "$f" ] && [ "$(basename "$f")" != "$DESKTOP_ID" ] && grep -q "^Exec=$BIN/odysseus-app\$" "$f" || continue
+    OLD_IDS+=("$(basename "$f")")
+    OLD_FILES+=("$f")
+done
 have update-desktop-database && update-desktop-database "$APPS" >/dev/null 2>&1 || true
 have gtk-update-icon-cache && gtk-update-icon-cache -q -t "$ICONS" >/dev/null 2>&1 || true
 have kbuildsycoca6 && kbuildsycoca6 >/dev/null 2>&1 || true
@@ -114,23 +128,32 @@ if [ "$TRAY" = 1 ]; then
     systemctl --user restart odysseus-tray.service
 fi
 
-# ---------------------------------------------------------------- pin (KDE Plasma)
-if [ "$PIN" = 1 ]; then
-    qdbus=$(command -v qdbus6 || command -v qdbus || true)
-    [ -n "$qdbus" ] || die "--pin needs qdbus6 (KDE Plasma)"
-    "$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
-        const id = "applications:odysseus.desktop";
+# ---------------------------------------------------------------- taskbar (KDE Plasma)
+# Pin the launcher (--pin), and in any case swap a pin of an older launcher name for the current one.
+qdbus=$(command -v qdbus6 || command -v qdbus || true)
+[ "$PIN" = 0 ] || [ -n "$qdbus" ] || die "--pin needs qdbus6 (KDE Plasma)"
+if [ -n "$qdbus" ] && "$qdbus" org.kde.plasmashell /PlasmaShell >/dev/null 2>&1; then
+    old_js=$(printf '"applications:%s",' "${OLD_IDS[@]}")
+    "$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+        const id = 'applications:$DESKTOP_ID', old = [${old_js%,}], pin = $PIN;
         for (const p of panels()) for (const w of p.widgets()) {
-            if (w.type !== "org.kde.plasma.icontasks" && w.type !== "org.kde.plasma.taskmanager") continue;
-            w.currentConfigGroup = ["General"];
-            const v = w.readConfig("launchers", []);
-            const l = (Array.isArray(v) ? v : String(v).split(",")).filter(x => x);
-            if (!l.includes(id)) { l.push(id); w.writeConfig("launchers", l); }
-        }' >/dev/null
+            if (w.type !== 'org.kde.plasma.icontasks' && w.type !== 'org.kde.plasma.taskmanager') continue;
+            w.currentConfigGroup = ['General'];
+            const v = w.readConfig('launchers', []);
+            const l = (Array.isArray(v) ? v : String(v).split(',')).filter(x => x);
+            let n = l.map(x => old.includes(x) ? id : x).filter((x, i, a) => a.indexOf(x) === i);
+            if (pin && !n.includes(id)) n.push(id);
+            if (n.join(',') !== l.join(',')) w.writeConfig('launchers', n);
+        }" >/dev/null
+fi
+if [ ${#OLD_FILES[@]} -gt 0 ]; then
+    rm -f "${OLD_FILES[@]}"
+    have update-desktop-database && update-desktop-database "$APPS" >/dev/null 2>&1 || true
+    have kbuildsycoca6 && kbuildsycoca6 >/dev/null 2>&1 || true
 fi
 
 echo "Installed."
-echo "  launcher : $APPS/odysseus.desktop (app menu → Odysseus)"
+echo "  launcher : $APPS/$DESKTOP_ID (app menu → Odysseus)"
 if [ "$TRAY" = 1 ]; then
     echo "  commands : $BIN/odysseus-app, $BIN/odysseus-tray"
 else

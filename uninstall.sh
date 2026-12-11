@@ -22,21 +22,32 @@ systemctl --user disable --now odysseus-tray.service >/dev/null 2>&1
 rm -f "$CONFIG_HOME/systemd/user/odysseus-tray.service"
 systemctl --user daemon-reload
 
+# launcher files: the one named in the settings, plus any other that runs odysseus-app
+ODYSSEUS_DESKTOP_ID=""
+# shellcheck source=/dev/null
+[ -f "$CONFIG_HOME/odysseus-app/config" ] && . "$CONFIG_HOME/odysseus-app/config"
+ids=(odysseus.desktop ${ODYSSEUS_DESKTOP_ID:+"$ODYSSEUS_DESKTOP_ID"})
+for f in "$DATA_HOME"/applications/chrome-*-Default.desktop "$DATA_HOME"/applications/brave-*-Default.desktop; do
+    [ -f "$f" ] && grep -q "^Exec=$BIN/odysseus-app\$" "$f" && ids+=("$(basename "$f")")
+done
+
 # unpin from the KDE Plasma task manager, if it was pinned
 qdbus=$(command -v qdbus6 || command -v qdbus || true)
 if [ -n "$qdbus" ]; then
-    "$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
-        const id = "applications:odysseus.desktop";
+    js_ids=$(printf '"applications:%s",' "${ids[@]}")
+    "$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+        const ids = [${js_ids%,}];
         for (const p of panels()) for (const w of p.widgets()) {
-            if (w.type !== "org.kde.plasma.icontasks" && w.type !== "org.kde.plasma.taskmanager") continue;
-            w.currentConfigGroup = ["General"];
-            const v = w.readConfig("launchers", []);
-            const l = (Array.isArray(v) ? v : String(v).split(",")).filter(x => x);
-            if (l.includes(id)) w.writeConfig("launchers", l.filter(x => x !== id));
-        }' >/dev/null 2>&1
+            if (w.type !== 'org.kde.plasma.icontasks' && w.type !== 'org.kde.plasma.taskmanager') continue;
+            w.currentConfigGroup = ['General'];
+            const v = w.readConfig('launchers', []);
+            const l = (Array.isArray(v) ? v : String(v).split(',')).filter(x => x);
+            if (l.some(x => ids.includes(x))) w.writeConfig('launchers', l.filter(x => !ids.includes(x)));
+        }" >/dev/null 2>&1
 fi
 
-rm -f "$BIN/odysseus-app" "$BIN/odysseus-tray" "$DATA_HOME/applications/odysseus.desktop"
+rm -f "$BIN/odysseus-app" "$BIN/odysseus-tray"
+for id in "${ids[@]}"; do rm -f "$DATA_HOME/applications/$id"; done
 rm -f "$DATA_HOME/icons/hicolor/192x192/apps/odysseus.png" "$DATA_HOME/icons/hicolor/512x512/apps/odysseus.png"
 command -v update-desktop-database >/dev/null && update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1

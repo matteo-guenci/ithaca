@@ -122,7 +122,7 @@ If something is missing, `install.sh` stops and prints the matching command for 
 ## 🚀 Install
 
 ```bash
-git clone https://github.com/__GH_USER__/ithaca.git
+git clone https://github.com/matteo-guenci/ithaca.git
 cd ithaca
 ./install.sh --pin        # --pin also pins Odysseus to the KDE Plasma taskbar
 ```

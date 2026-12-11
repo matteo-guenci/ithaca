@@ -2,7 +2,7 @@
 # install.sh — install odysseus-app (launcher) and odysseus-tray (tray icon) for the current user.
 # No root needed: everything goes under ~/.local and ~/.config. Safe to run again to update.
 #
-#   ./install.sh [--dir PATH] [--url URL] [--browser CMD] [--no-tray] [--pin]
+#   ./install.sh [--dir PATH] [--url URL] [--browser CMD] [--no-tray] [--pin] [--no-browser-fix]
 #
 #   --dir PATH     the Odysseus checkout (default: ~/odysseus)
 #   --url URL      where the Odysseus web UI answers (default: http://localhost:<APP_PORT from .env, or 7011>)
@@ -10,6 +10,8 @@
 #                  google-chrome-stable, google-chrome, brave-browser)
 #   --no-tray      install only the launcher, not the tray icon
 #   --pin          also pin the launcher to the KDE Plasma task manager
+#   --no-browser-fix  on KDE Plasma, do not write the per-user copy of the browser's launcher that
+#                  lets the Odysseus window get its own taskbar icon (see README, "How it works")
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 
@@ -18,6 +20,7 @@ URL=""
 BROWSER=""
 TRAY=1
 PIN=0
+FIX_BROWSER=1
 while [ $# -gt 0 ]; do
     case "$1" in
         --dir) DIR=$(realpath "$2"); shift 2 ;;
@@ -25,7 +28,8 @@ while [ $# -gt 0 ]; do
         --browser) BROWSER="$2"; shift 2 ;;
         --no-tray) TRAY=0; shift ;;
         --pin) PIN=1; shift ;;
-        -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --no-browser-fix) FIX_BROWSER=0; shift ;;
+        -h | --help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -116,6 +120,36 @@ for f in "$APPS"/chrome-*-Default.desktop "$APPS"/brave-*-Default.desktop "$APPS
     OLD_IDS+=("$(basename "$f")")
     OLD_FILES+=("$f")
 done
+# Browser launcher (KDE Plasma 6.8). Plasma matches a window's resource name (on Wayland: the name of
+# the process's executable, e.g. "chromium-browser") against StartupWMClass *before* it matches the
+# window's app_id against desktop file names. When the browser's own launcher declares
+# StartupWMClass=<its executable> (Fedora's and Debian's Chromium do), that match wins for every
+# browser window, the Odysseus app window included: it gets the browser's icon and does not group
+# with the Odysseus launcher. A per-user copy of the browser's launcher without StartupWMClass fixes
+# it; ordinary browser windows still match that launcher by app_id. (Plasma's development branch
+# checks desktop file names first, which will make this unnecessary.)
+BROWSER_FIX=""
+if [ "$FIX_BROWSER" = 1 ] && [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
+    bcmd=$(basename "$BROWSER")
+    breal=$(basename "$(readlink -f "$(command -v "$BROWSER")")")
+    IFS=: read -ra data_dirs <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    for d in "${data_dirs[@]}"; do
+        for f in "$d"/applications/*.desktop; do
+            [ -f "$f" ] || continue
+            wm=$(sed -n 's/^StartupWMClass=//p' "$f" | head -n1 | tr '[:upper:]' '[:lower:]')
+            [ -n "$wm" ] && { [ "$wm" = "${bcmd,,}" ] || [ "$wm" = "${breal,,}" ]; } || continue
+            grep -qE "^Exec=([^ ]*/)?$bcmd( |$)" "$f" || continue
+            target="$APPS/$(basename "$f")"
+            # a copy of the user's own making is left alone
+            if [ -e "$target" ] && ! grep -q '^# odysseus-desktop:' "$target"; then continue; fi
+            { echo "# odysseus-desktop: copy of $f without StartupWMClass, so that the Odysseus app"
+              echo "# window gets its own taskbar icon on KDE Plasma. Removed by uninstall.sh."
+              grep -v '^StartupWMClass=' "$f"; } >"$target"
+            BROWSER_FIX="$target"
+            break 2
+        done
+    done
+fi
 have update-desktop-database && update-desktop-database "$APPS" >/dev/null 2>&1 || true
 have gtk-update-icon-cache && gtk-update-icon-cache -q -t "$ICONS" >/dev/null 2>&1 || true
 have kbuildsycoca6 && kbuildsycoca6 >/dev/null 2>&1 || true
@@ -162,4 +196,5 @@ fi
 echo "  settings : $CONF"
 echo "  Odysseus : $DIR → $URL (browser: $BROWSER, window class: $WMCLASS)"
 [ "$TRAY" = 1 ] && echo "  tray     : systemd user service odysseus-tray (starts at login)"
+[ -n "$BROWSER_FIX" ] && echo "  browser  : $BROWSER_FIX (copy without StartupWMClass, see README)"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: $BIN is not in your PATH; the launcher and tray work anyway." ;; esac

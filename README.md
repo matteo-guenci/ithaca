@@ -62,6 +62,7 @@ Everything is installed for your user only, so no root is needed:
 | `~/.local/share/icons/hicolor/*/apps/odysseus.png` | the icon, copied from your Odysseus checkout |
 | `~/.config/systemd/user/odysseus-tray.service` | the tray service, enabled and started |
 | `~/.config/odysseus-app/config` | settings |
+| `~/.local/share/applications/chromium-browser.desktop` | KDE Plasma only, when needed: a copy of the browser's launcher without `StartupWMClass` |
 
 Options:
 
@@ -72,6 +73,7 @@ Options:
 | `--browser CMD` | first Chromium-family browser found |
 | `--no-tray` | install only the launcher |
 | `--pin` | pin the launcher to the KDE Plasma task manager |
+| `--no-browser-fix` | on KDE Plasma, skip the per-user copy of the browser's launcher (see [How it works](#how-it-works)) |
 
 Running `./install.sh` again updates an existing installation.
 
@@ -133,6 +135,21 @@ re-running `install.sh` rewrites it. Any value can also be set as an environment
   `StartupWMClass` alone is not enough on Plasma: the window also reports `chromium-browser` as its
   resource name, which matches the browser's own launcher, so the window would get the browser's
   icon. Re-running `install.sh` renames launchers from older versions and moves their taskbar pin.
+- **One window only.** On KDE Plasma, opening Odysseus while its window is already open brings that
+  window to the front (through a small KWin script) instead of opening a second one. This applies to
+  the launcher, the tray and `odysseus-app`.
+- **The browser's own launcher (KDE Plasma 6.8).** Plasma 6.8 matches a window to a launcher in this
+  order: first the window's resource name against `StartupWMClass`, and only later its app_id against
+  desktop file names. On Wayland the resource name is the browser's executable (`chromium-browser`).
+  Fedora's and Debian's Chromium launchers declare `StartupWMClass` with that same name, so every
+  Chromium window, the Odysseus one included, matches the browser's launcher. The window then shows
+  the Chromium icon and does not group with the pinned Odysseus launcher. `install.sh` therefore writes
+  a per-user copy of the browser's launcher without that line
+  (`~/.local/share/applications/chromium-browser.desktop`, marked by a comment on its first line).
+  Ordinary browser windows still match it by app_id. Plasma's development branch already checks
+  desktop file names first, which will make this unnecessary. Skip it with `--no-browser-fix`; the
+  copy is removed by `uninstall.sh`. After a browser update that changes its launcher, re-run
+  `install.sh` to refresh the copy.
 - **The tray icon** implements StatusNotifierItem and dbusmenu directly over D-Bus with PyGObject. It
   needs no Qt or GTK toolkit and no extra Python packages. Its states are drawn from the Odysseus icon
   (full colour, grey, dimmed).
@@ -147,7 +164,7 @@ re-running `install.sh` rewrites it. Any value can also be set as an environment
   class differs from the launcher's file name. Read the real class (on Plasma: *Window menu → More
   actions → Configure special window settings*, or `xprop WM_CLASS` on X11). Then rename the launcher
   in `~/.local/share/applications/` to `<class>.desktop` and set its `StartupWMClass` to the same
-  value.
+  value. On KDE Plasma, also check that you did not install with `--no-browser-fix`.
 - **"Odysseus did not start"**: the notification gives the log path (`~/.cache/odysseus-app/compose.log`).
   Port conflicts are a common cause. For example, SearXNG uses host port 8080 by default. Change it with
   `SEARXNG_HOST_PORT` in Odysseus's `.env`.
@@ -163,7 +180,8 @@ re-running `install.sh` rewrites it. Any value can also be set as an environment
 ./uninstall.sh --purge   # also deletes them (you will have to log in to Odysseus again)
 ```
 
-Odysseus itself (the checkout, containers and data) is never touched.
+Odysseus itself (the checkout, containers and data) is never touched. The copy of the browser's
+launcher written on KDE Plasma is removed too.
 
 ## Credits
 

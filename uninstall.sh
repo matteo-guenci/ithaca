@@ -48,6 +48,10 @@ fi
 
 rm -f "$BIN/odysseus-app" "$BIN/odysseus-tray"
 for id in "${ids[@]}"; do rm -f "$DATA_HOME/applications/$id"; done
+# the browser launcher copy written by install.sh (recognised by its first line)
+for f in "$DATA_HOME"/applications/*.desktop; do
+    [ -f "$f" ] && head -n1 "$f" | grep -q '^# odysseus-desktop:' && rm -f "$f"
+done
 rm -f "$DATA_HOME/icons/hicolor/192x192/apps/odysseus.png" "$DATA_HOME/icons/hicolor/512x512/apps/odysseus.png"
 command -v update-desktop-database >/dev/null && update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1

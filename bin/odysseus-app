@@ -23,6 +23,7 @@ ODYSSEUS_SERVICE="${ODYSSEUS_SERVICE:-odysseus}"          # compose service that
 ODYSSEUS_ENGINE="${ODYSSEUS_ENGINE:-}"                    # podman | docker (empty: podman if installed)
 ODYSSEUS_BROWSER="${ODYSSEUS_BROWSER:-}"                  # empty: first Chromium-family browser found
 ODYSSEUS_WAIT="${ODYSSEUS_WAIT:-180}"                     # seconds to wait for the UI after a start
+ODYSSEUS_DESKTOP_ID="${ODYSSEUS_DESKTOP_ID:-}"            # launcher file name = window class + .desktop
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/odysseus-app"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/odysseus-app"
@@ -119,6 +120,29 @@ started_at() {
     fi
 }
 
+# KDE Plasma: if the Odysseus window is already open, bring it to the front instead of opening a
+# second one (the browser would open another --app window). The browser exits when its last window
+# closes, so "a browser running with our profile" means "the window is open".
+focus_window() {
+    [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] || return 1
+    local cls="${ODYSSEUS_DESKTOP_ID%.desktop}" qdbus js sid
+    [ -n "$cls" ] || return 1
+    pgrep -u "$(id -u)" -f -- "--user-data-dir=$DATA/browser( |\$)" >/dev/null || return 1
+    qdbus=$(command -v qdbus6 || command -v qdbus) || return 1
+    js=$(mktemp -p "${XDG_RUNTIME_DIR:-/tmp}" odysseus-focus.XXXXXX.js) || return 1
+    cat >"$js" <<EOF
+for (const w of workspace.windowList()) {
+    if (w.resourceClass === "$cls") { w.minimized = false; workspace.activeWindow = w; break; }
+}
+EOF
+    "$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript odysseus-focus >/dev/null 2>&1
+    sid=$("$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$js" odysseus-focus 2>/dev/null)
+    [ -n "$sid" ] && [ "$sid" != -1 ] && "$qdbus" org.kde.KWin "/Scripting/Script$sid" org.kde.kwin.Script.run >/dev/null 2>&1
+    "$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript odysseus-focus >/dev/null 2>&1
+    rm -f "$js"
+    [ -n "$sid" ] && [ "$sid" != -1 ]
+}
+
 browser() {
     if [ -n "$ODYSSEUS_BROWSER" ]; then echo "$ODYSSEUS_BROWSER"; return; fi
     for b in chromium-browser chromium google-chrome-stable google-chrome brave-browser; do
@@ -139,6 +163,7 @@ case "${1:-}" in
         exec "$ODYSSEUS_ENGINE" logs -f --tail 200 "$c" ;;
     "")
         start || exit 1
+        focus_window && exit 0
         b=$(browser) || {
             notify -u critical "$(tr_ "Browser non trovato" "No browser found")" \
                 "$(tr_ "Installa Chromium o imposta ODYSSEUS_BROWSER in $CONF." \

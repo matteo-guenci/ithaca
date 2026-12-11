@@ -44,6 +44,7 @@ CONF="$CONFIG_HOME/odysseus-app/config"
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
+sycoca() { if have kbuildsycoca6; then kbuildsycoca6 >/dev/null 2>&1; elif have kbuildsycoca5; then kbuildsycoca5 >/dev/null 2>&1; fi; true; }
 
 # ---------------------------------------------------------------- checks
 [ -f "$DIR/docker-compose.yml" ] || die "no docker-compose.yml in $DIR — point --dir to your Odysseus checkout"
@@ -62,14 +63,41 @@ else
 fi
 if [ -z "$BROWSER" ]; then
     for b in chromium-browser chromium google-chrome-stable google-chrome brave-browser; do
-        have "$b" && { BROWSER="$b"; break; }
+        # snap browsers cannot keep a profile under ~/.local (snap confinement): skip them
+        have "$b" && [[ "$(readlink -f "$(command -v "$b")")" != /snap/* ]] && { BROWSER="$b"; break; }
     done
 fi
-[ -n "$BROWSER" ] && have "$BROWSER" || missing+=("a Chromium-family browser (e.g. chromium)")
-if [ "$TRAY" = 1 ] && ! python3 -c 'import gi; gi.require_version("GdkPixbuf", "2.0"); from gi.repository import Gio, GLib, GdkPixbuf' 2>/dev/null; then
-    missing+=("PyGObject with GdkPixbuf (python3-gobject)")
+read -ra bwords <<<"$BROWSER"
+if [ -z "$BROWSER" ] || ! have "${bwords[0]}"; then
+    missing+=("a Chromium-family browser: Chromium, Google Chrome or Brave (not the snap version)")
+elif [[ "$(readlink -f "$(command -v "${bwords[0]}")")" == /snap/* ]]; then
+    die "$BROWSER is a snap: snap browsers cannot use a profile under ~/.local. Install Google Chrome or Brave from their .deb repositories (or Chromium from another source) and pass it with --browser"
 fi
-[ ${#missing[@]} -eq 0 ] || die "missing: ${missing[*]}"
+if [ "$TRAY" = 1 ] && ! python3 -c 'import gi; gi.require_version("GdkPixbuf", "2.0"); from gi.repository import Gio, GLib, GdkPixbuf' 2>/dev/null; then
+    missing+=("PyGObject with the GdkPixbuf typelib")
+fi
+if [ ${#missing[@]} -gt 0 ]; then
+    echo "install.sh: missing: ${missing[*]}" >&2
+    # one command that installs everything needed, for the common distributions
+    distro=$( . /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}")
+    case " $distro " in
+        *" fedora "* | *" rhel "*)
+            hint="sudo dnf install curl util-linux libnotify python3-gobject podman podman-compose chromium" ;;
+        *" ubuntu "*)
+            hint="sudo apt install curl util-linux libnotify-bin python3-gi gir1.2-gdkpixbuf-2.0 podman podman-compose
+  (browser: Ubuntu's Chromium is a snap, which is not supported; install Google Chrome or Brave from their .deb repositories)" ;;
+        *" debian "*)
+            hint="sudo apt install curl util-linux libnotify-bin python3-gi gir1.2-gdkpixbuf-2.0 podman podman-compose chromium" ;;
+        *" arch "*)
+            hint="sudo pacman -S --needed curl util-linux libnotify python-gobject gdk-pixbuf2 podman podman-compose chromium" ;;
+        *" opensuse"* | *" suse "*)
+            hint="sudo zypper install curl util-linux libnotify-tools python3-gobject typelib-1_0-GdkPixbuf-2_0 podman podman-compose chromium" ;;
+        *) hint="" ;;
+    esac
+    [ -n "$hint" ] && echo "On this system, this installs everything needed:
+  $hint" >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------- settings
 if [ -z "$URL" ]; then
@@ -85,7 +113,7 @@ fi
 # (StartupWMClass=Chromium-browser), so the window got the browser's icon.
 host=$(sed -E 's#^[a-zA-Z]+://([^/:]+).*#\1#' <<<"$URL")
 path=$(sed -E 's#^[a-zA-Z]+://[^/]*##' <<<"$URL/")
-case "$BROWSER" in brave*) prefix=brave ;; *) prefix=chrome ;; esac
+case "$(basename "${bwords[0]}")" in brave*) prefix=brave ;; *) prefix=chrome ;; esac
 WMCLASS="$prefix-${host}_${path//\//_}-Default"
 DESKTOP_ID="$WMCLASS.desktop"
 
@@ -164,19 +192,19 @@ done
 # checks desktop file names first, which will make this unnecessary.)
 BROWSER_FIX=""
 if [ "$FIX_BROWSER" = 1 ] && [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
-    bcmd=$(basename "$BROWSER")
-    breal=$(basename "$(readlink -f "$(command -v "$BROWSER")")")
+    bcmd=$(basename "${bwords[0]}")
+    breal=$(basename "$(readlink -f "$(command -v "${bwords[0]}")")")
     IFS=: read -ra data_dirs <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
     for d in "${data_dirs[@]}"; do
         for f in "$d"/applications/*.desktop; do
             [ -f "$f" ] || continue
             wm=$(sed -n 's/^StartupWMClass=//p' "$f" | head -n1 | tr '[:upper:]' '[:lower:]')
             [ -n "$wm" ] && { [ "$wm" = "${bcmd,,}" ] || [ "$wm" = "${breal,,}" ]; } || continue
-            grep -qE "^Exec=([^ ]*/)?$bcmd( |$)" "$f" || continue
+            grep -qE "^Exec=(.*[ /])?$bcmd( |$)" "$f" || continue
             target="$APPS/$(basename "$f")"
             # a copy of the user's own making is left alone
-            if [ -e "$target" ] && ! grep -q '^# odysseus-desktop:' "$target"; then continue; fi
-            { echo "# odysseus-desktop: copy of $f without StartupWMClass, so that the Odysseus app"
+            if [ -e "$target" ] && ! grep -qE '^# (ithaca|odysseus-desktop):' "$target"; then continue; fi
+            { echo "# ithaca: copy of $f without StartupWMClass, so that the Odysseus app"
               echo "# window gets its own taskbar icon on KDE Plasma. Removed by uninstall.sh."
               grep -v '^StartupWMClass=' "$f"; } >"$target"
             BROWSER_FIX="$target"
@@ -186,7 +214,7 @@ if [ "$FIX_BROWSER" = 1 ] && [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
 fi
 have update-desktop-database && update-desktop-database "$APPS" >/dev/null 2>&1 || true
 have gtk-update-icon-cache && gtk-update-icon-cache -q -t "$ICONS" >/dev/null 2>&1 || true
-have kbuildsycoca6 && kbuildsycoca6 >/dev/null 2>&1 || true
+sycoca                         # KDE's desktop database (no-op elsewhere)
 
 if [ "$TRAY" = 1 ]; then
     install -Dm755 bin/odysseus-tray "$BIN/odysseus-tray"
@@ -198,7 +226,7 @@ fi
 
 # ---------------------------------------------------------------- taskbar (KDE Plasma)
 # Pin the launcher (--pin), and in any case swap a pin of an older launcher name for the current one.
-qdbus=$(command -v qdbus6 || command -v qdbus || true)
+qdbus=$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || command -v qdbus-qt5 || true)
 [ "$PIN" = 0 ] || [ -n "$qdbus" ] || die "--pin needs qdbus6 (KDE Plasma)"
 if [ -n "$qdbus" ] && "$qdbus" org.kde.plasmashell /PlasmaShell >/dev/null 2>&1; then
     old_js=$(printf '"applications:%s",' "${OLD_IDS[@]}")
@@ -217,7 +245,7 @@ fi
 if [ ${#OLD_FILES[@]} -gt 0 ]; then
     rm -f "${OLD_FILES[@]}"
     have update-desktop-database && update-desktop-database "$APPS" >/dev/null 2>&1 || true
-    have kbuildsycoca6 && kbuildsycoca6 >/dev/null 2>&1 || true
+    sycoca
 fi
 
 echo "Installed."

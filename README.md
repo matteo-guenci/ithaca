@@ -1,199 +1,300 @@
-# odysseus-desktop
+<div align="center">
 
-Use a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) on the Linux desktop like a regular app:
+# 🏝️ Ithaca
 
-- **a launcher** in the application menu (and pinned to the taskbar if you want). One click opens
-  Odysseus in its own window, with no address bar or tabs. If Odysseus is off, the click starts its
-  containers first and waits until the web UI is ready.
-- **a tray icon** next to the clock, showing at a glance whether Odysseus is running. The launcher
-  in the taskbar turns grey and back in step with it. From it you can
-  open, start, stop or restart Odysseus, or read its log, without a terminal.
+**A desktop home for [Odysseus](https://github.com/odysseus-dev/odysseus) on Linux**
 
-Odysseus runs as a compose stack: the app plus SearXNG, ChromaDB and ntfy. Stopping it when you are
-not using it frees memory, and after a reboot the containers stay off until you start them. This
-project makes both of those a single click.
+Open your self-hosted Odysseus like a native app, and start or stop it with one click<br>
+from the taskbar or the system tray.
 
-> Unofficial helper, not affiliated with the Odysseus project. It does not contain or modify any
-> Odysseus code. It only starts and stops your existing installation and opens its web UI.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Linux](https://img.shields.io/badge/platform-Linux-informational?logo=linux&logoColor=white)
+![Tested on Fedora 45 with KDE Plasma 6](https://img.shields.io/badge/tested%20on-Fedora%2045%20%C2%B7%20KDE%20Plasma%206-success?logo=kde&logoColor=white)
 
-## What you get
+</div>
 
-| Piece | What it does |
+> [!IMPORTANT]
+> **Ithaca needs Odysseus.** It does not install Odysseus or contain any of its code. It starts,
+> stops and opens an Odysseus installation you already have and that works. Set Odysseus up first
+> by following its [setup guide](https://github.com/odysseus-dev/odysseus/blob/main/website/setup.md).
+>
+> Ithaca is an independent companion project, not affiliated with the Odysseus project.
+
+*In the Odyssey, Ithaca is home: the island Odysseus sails back to. This is its home on your desktop.*
+
+## ✨ What you get
+
+- **An app, not a browser tab.** One click opens Odysseus in its own window, with no address bar or
+  tabs and with its own icon in the taskbar. If Odysseus is off, the click starts it first and opens
+  the window as soon as it is ready.
+- **Its state at a glance.** A sailboat in the system tray and the launcher pinned to the taskbar are
+  coloured while Odysseus runs and grey while it is off. Both update together.
+- **Start and stop without a terminal.** Use the tray menu (*Open*, *Start*, *Stop*, *Restart*,
+  *Show log*) or right-click the taskbar icon. Odysseus is a stack of containers (the app, SearXNG,
+  ChromaDB, ntfy), so stopping it when you are not using it frees memory.
+- **Never two windows.** Opening Odysseus while it is already open brings the existing window to the
+  front (KDE Plasma).
+- **Notifications** report progress and errors: *Starting Odysseus…*, *Odysseus is ready*, or what
+  went wrong and where the log is.
+- **Italian or English**, following the system language.
+- **Per-user and tidy.** No root is needed, everything goes under `~/.local` and `~/.config`, and
+  `uninstall.sh` removes it all.
+
+| Odysseus is… | Tray icon | Taskbar icon | Right-click on the taskbar icon |
+| --- | --- | --- | --- |
+| running | coloured sailboat | coloured sailboat | *Stop Odysseus* |
+| off | grey sailboat | grey sailboat | *Start Odysseus* |
+| starting or stopping | blinking | unchanged until done | — |
+
+## 🧭 Compatibility
+
+| Setup | Status |
 | --- | --- |
-| `odysseus-app` | Command-line launcher. Starts the stack if needed, waits for the UI, then opens it in a Chromium-family browser in `--app` mode with a dedicated profile. Also `--start`, `--stop`, `--status`, `--logs`. |
-| launcher (`chrome-localhost__-Default.desktop`) | Application-menu entry *Odysseus* with the Odysseus icon. The file is named after the app window's class (see [How it works](#how-it-works)). With the tray installed, it follows Odysseus's state: coloured icon and *Stop Odysseus* while running, grey icon and *Start Odysseus* while off. Right-click actions: *Start Odysseus (without opening a window)* and *Stop Odysseus*. |
-| `odysseus-tray` | Tray icon (StatusNotifierItem): coloured when running, grey when off, blinking while starting or stopping. Left click opens Odysseus, starting it first if it is off. Right click opens the menu. |
-| `odysseus-tray.service` | systemd user service that starts the tray icon at login. |
+| Fedora 45 · KDE Plasma 6.8 · Podman · Chromium | ✅ Tested: Ithaca was developed on it |
+| Other distributions with KDE Plasma 6 (Arch, openSUSE Tumbleweed, KDE neon, Debian 13, …) | 🟡 Should work, not tested yet |
+| KDE Plasma 5 (Debian 12, Kubuntu 22.04, …) | 🟡 Should work, not tested yet |
+| GNOME | 🟡 Launcher and window should work; the tray needs the [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/) |
+| Other desktops with a StatusNotifierItem tray (Cinnamon, Xfce, …) | 🟡 Should work, not tested yet |
+| Docker instead of Podman | 🟡 Should work, not tested yet |
+| Ubuntu's Chromium (a snap) | ❌ Not supported, because snap browsers cannot keep a profile under `~/.local`. Use Google Chrome or Brave from their `.deb` repositories |
 
-Notifications report progress and errors ("Starting Odysseus…", "Odysseus is ready", failures with
-the path of the log). The interface is in Italian when the system language is Italian, otherwise in
-English.
+Ithaca needs a Linux system with **systemd**, which runs the tray icon as a user service. Tried it
+on another setup? Please open an issue, whether it worked or not. It helps fill in this table.
 
-## Requirements
+## 📦 Requirements
 
-- Linux desktop with a StatusNotifierItem tray. KDE Plasma works out of the box. On GNOME you need
-  the *AppIndicator and KStatusNotifierItem Support* extension. The launcher alone works on any
-  desktop.
-- An Odysseus checkout set up with its compose file (`docker-compose.yml`). See the
-  [Odysseus setup guide](https://github.com/odysseus-dev/odysseus/blob/main/website/setup.md).
-- **Podman** with `podman-compose`, or **Docker** with the compose plugin.
-- A Chromium-family browser: `chromium-browser`, `chromium`, `google-chrome` or `brave-browser`.
-- `curl`, `flock` (util-linux), `notify-send` (libnotify), Python 3 with PyGObject (GLib, Gio, GdkPixbuf).
+1. **[Odysseus](https://github.com/odysseus-dev/odysseus), installed with its compose file and working.**
+   You should be able to run `podman compose up -d` (or `docker compose up -d`) in its folder and
+   open its web UI. By default Ithaca looks for it in `~/odysseus`.
+2. **Podman** with `podman-compose`, or **Docker** with the compose plugin.
+3. **A Chromium-family browser**: Chromium, Google Chrome or Brave. It does not need to be your main
+   browser. Ithaca gives Odysseus a separate profile.
+4. `curl`, `flock`, `notify-send`, and Python 3 with PyGObject (for the tray icon).
 
-On Fedora:
+Install them with:
+
+<details open>
+<summary><b>Fedora</b></summary>
 
 ```bash
-sudo dnf install podman-compose chromium python3-gobject libnotify
+sudo dnf install curl util-linux libnotify python3-gobject podman podman-compose chromium
 ```
+</details>
 
-## Install
+<details>
+<summary><b>Debian</b></summary>
 
 ```bash
-git clone <this repository> odysseus-desktop
-cd odysseus-desktop
-./install.sh            # add --pin to also pin it to the KDE Plasma taskbar
+sudo apt install curl util-linux libnotify-bin python3-gi gir1.2-gdkpixbuf-2.0 podman podman-compose chromium
+```
+</details>
+
+<details>
+<summary><b>Ubuntu</b></summary>
+
+```bash
+sudo apt install curl util-linux libnotify-bin python3-gi gir1.2-gdkpixbuf-2.0 podman podman-compose
 ```
 
-Everything is installed for your user only, so no root is needed:
+Ubuntu's Chromium is a snap, which is not supported. Install
+[Google Chrome](https://www.google.com/chrome/) or [Brave](https://brave.com/linux/) from their `.deb`
+repositories instead.
+</details>
 
-| Where | What |
-| --- | --- |
-| `~/.local/bin/odysseus-app`, `~/.local/bin/odysseus-tray` | the two programs |
-| `~/.local/share/applications/chrome-localhost__-Default.desktop` | the launcher, named after the window class |
-| `~/.local/share/icons/hicolor/*/apps/odysseus.png` | the icon, copied from your Odysseus checkout |
-| `~/.config/systemd/user/odysseus-tray.service` | the tray service, enabled and started |
-| `~/.config/odysseus-app/config` | settings |
-| `~/.local/share/odysseus-app/launcher-{on,off}.desktop`, `odysseus-off.png` | with the tray: the two launcher variants (running / off) and the grey icon |
-| `~/.local/share/applications/chromium-browser.desktop` | KDE Plasma only, when needed: a copy of the browser's launcher without `StartupWMClass` |
+<details>
+<summary><b>Arch Linux</b></summary>
 
-Options:
+```bash
+sudo pacman -S --needed curl util-linux libnotify python-gobject gdk-pixbuf2 podman podman-compose chromium
+```
+</details>
+
+<details>
+<summary><b>openSUSE</b></summary>
+
+```bash
+sudo zypper install curl util-linux libnotify-tools python3-gobject typelib-1_0-GdkPixbuf-2_0 podman podman-compose chromium
+```
+</details>
+
+If something is missing, `install.sh` stops and prints the matching command for your distribution.
+
+## 🚀 Install
+
+```bash
+git clone https://github.com/__GH_USER__/ithaca.git
+cd ithaca
+./install.sh --pin        # --pin also pins Odysseus to the KDE Plasma taskbar
+```
+
+That's it: *Odysseus* now appears in the application menu, and the sailboat appears in the tray.
 
 | Option | Default |
 | --- | --- |
 | `--dir PATH` | `~/odysseus`, where your Odysseus checkout is |
 | `--url URL` | `http://localhost:<APP_PORT>`, read from the checkout's `.env` (7011 if unset) |
-| `--browser CMD` | first Chromium-family browser found |
-| `--no-tray` | install only the launcher |
-| `--pin` | pin the launcher to the KDE Plasma task manager |
-| `--no-browser-fix` | on KDE Plasma, skip the per-user copy of the browser's launcher (see [How it works](#how-it-works)) |
+| `--browser CMD` | first of `chromium-browser`, `chromium`, `google-chrome-stable`, `google-chrome`, `brave-browser` |
+| `--pin` | pin the launcher to the KDE Plasma taskbar |
+| `--no-tray` | install only the launcher, without the tray icon. The taskbar icon then does not change colour |
+| `--no-browser-fix` | KDE Plasma: skip the browser launcher tweak described in [How it works](#-how-it-works) |
 
-Running `./install.sh` again updates an existing installation.
+Run `./install.sh` again at any time to update or change options.
 
-## Usage
+## 🕹️ Usage
 
-- **Application menu → Odysseus** or the pinned taskbar icon opens Odysseus, starting it if needed.
-  The first time, log in with your Odysseus account: the app window uses its own browser profile,
-  separate from your normal browsing.
-- **Tray icon**: left click opens Odysseus. Right click opens the menu: Open, Start, Stop, Restart,
-  Show log.
+- **Application menu → Odysseus** or the taskbar icon opens Odysseus, starting it if needed. The first
+  time, log in with your Odysseus account. The app window keeps its own browser profile, separate from
+  your normal browsing.
+- **Tray icon**: left click opens Odysseus. Right click shows *Open*, *Start*, *Stop*, *Restart* and
+  *Show log*.
+- **Taskbar icon**: right click shows *Stop Odysseus* or *Start Odysseus*, depending on the state.
 - **Terminal**:
 
   ```bash
   odysseus-app             # open (start first if needed)
-  odysseus-app --start     # start the containers and wait for the UI
+  odysseus-app --start     # start the containers and wait for the web UI
   odysseus-app --stop      # stop the containers
   odysseus-app --status    # running | starting | stopped
   odysseus-app --logs      # follow the Odysseus container log
   ```
 
-Stopping only stops the containers. Your data stays in Odysseus's `data/` directory and its volumes.
+Stopping only stops the containers. Your chats, documents and settings stay in Odysseus's `data/`
+folder and volumes. Closing the window does not stop Odysseus, and stopping Odysseus does not close
+the window: it shows an error until Odysseus runs again.
 
-## Configuration
+## ⚙️ Configuration
 
-`~/.config/odysseus-app/config` is a shell file of `KEY=value` lines. `install.sh` writes it, and
-re-running `install.sh` rewrites it. Any value can also be set as an environment variable.
+`install.sh` writes `~/.config/odysseus-app/config`, a shell file of `KEY=value` lines. Re-running
+`install.sh` rewrites it. Any value can also be set as an environment variable.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
 | `ODYSSEUS_DIR` | Odysseus checkout (where `docker-compose.yml` is) | `~/odysseus` |
 | `ODYSSEUS_URL` | URL of the web UI | `http://localhost:7011` |
-| `ODYSSEUS_BROWSER` | browser command | first Chromium-family browser found |
+| `ODYSSEUS_BROWSER` | browser command (may include arguments) | first Chromium-family browser found |
 | `ODYSSEUS_ENGINE` | `podman` or `docker` | `podman` if installed |
-| `ODYSSEUS_WAIT` | seconds to wait for the UI after a start | `180` |
-| `ODYSSEUS_PROJECT` | compose project name | checkout directory name |
+| `ODYSSEUS_WAIT` | seconds to wait for the web UI after a start | `180` |
+| `ODYSSEUS_PROJECT` | compose project name | checkout folder name |
 | `ODYSSEUS_SERVICE` | compose service that serves the UI | `odysseus` |
 
-## How it works
+<details>
+<summary><b>Files installed</b></summary>
 
-- **Start and stop** call `podman-compose up -d` or `stop` (or `docker compose`) in the Odysseus
-  checkout. After starting, the script polls the URL until it gets any HTTP answer (a redirect to the
-  login page counts). A lock file in `$XDG_RUNTIME_DIR` keeps two clicks from starting or stopping at
-  the same time.
-- **Compose runs in its own transient systemd scope** (`systemd-run --user --scope`). Rootless
-  Podman leaves helper processes running after `up`: `conmon` for each container and `rootlessport`,
-  which forwards the published ports. They stay in the cgroup of whoever ran `up`. The launcher runs
-  as a transient app unit and the tray runs as a service, and when either unit ends, systemd kills
-  every process left in it. The containers would then still show as "Up", but their ports would stop
-  answering. A dedicated scope keeps the helpers alive for as long as the containers run. The lock's
-  file descriptor is also closed for compose, so the helpers do not keep holding the lock.
-- **Status** comes from the same HTTP check plus the container list: *running* if the UI answers,
-  *starting* if the container is up but the UI is not answering yet, *stopped* otherwise. The tray
-  polls every 5 seconds.
-- **The app window** is the browser in `--app` mode with its own `--user-data-dir`
-  (`~/.local/share/odysseus-app/browser`). The browser gives that window a fixed class (its Wayland
-  app_id), for example `chrome-localhost__-Default`. `install.sh` names the launcher file after that
-  class, as the browser does for its own installed web apps. Desktops look up a window's app_id as a
-  desktop file name first, so the window shows the Odysseus icon and groups with the pinned launcher.
-  `StartupWMClass` alone is not enough on Plasma: the window also reports `chromium-browser` as its
-  resource name, which matches the browser's own launcher, so the window would get the browser's
-  icon. Re-running `install.sh` renames launchers from older versions and moves their taskbar pin.
-- **The launcher follows the state.** A desktop cannot be told to change a pinned launcher's icon,
-  but it re-reads a launcher when its file changes. `install.sh` writes two variants of the
-  launcher: coloured icon with only *Stop Odysseus*, and grey icon with only *Start Odysseus*.
-  Whenever the tray sees the state change, it runs `odysseus-app --launcher on|off`. That copies the
-  matching variant over the launcher and refreshes the desktop database. The copy goes through a
-  temporary file and a rename, so the launcher never disappears; Plasma would otherwise drop its
-  taskbar pin.
-- **One window only.** On KDE Plasma, opening Odysseus while its window is already open brings that
-  window to the front (through a small KWin script) instead of opening a second one. This applies to
-  the launcher, the tray and `odysseus-app`.
-- **The browser's own launcher (KDE Plasma 6.8).** Plasma 6.8 matches a window to a launcher in this
-  order: first the window's resource name against `StartupWMClass`, and only later its app_id against
-  desktop file names. On Wayland the resource name is the browser's executable (`chromium-browser`).
-  Fedora's and Debian's Chromium launchers declare `StartupWMClass` with that same name, so every
-  Chromium window, the Odysseus one included, matches the browser's launcher. The window then shows
-  the Chromium icon and does not group with the pinned Odysseus launcher. `install.sh` therefore writes
-  a per-user copy of the browser's launcher without that line
-  (`~/.local/share/applications/chromium-browser.desktop`, marked by a comment on its first line).
-  Ordinary browser windows still match it by app_id. Plasma's development branch already checks
-  desktop file names first, which will make this unnecessary. Skip it with `--no-browser-fix`; the
-  copy is removed by `uninstall.sh`. After a browser update that changes its launcher, re-run
-  `install.sh` to refresh the copy.
-- **The tray icon** implements StatusNotifierItem and dbusmenu directly over D-Bus with PyGObject. It
-  needs no Qt or GTK toolkit and no extra Python packages. Its states are drawn from the Odysseus icon
-  (full colour, grey, dimmed).
-- **Icons are referenced by file path**, not by theme name. This applies to the launcher,
-  notifications and the tray menu. Plasma caches failed icon lookups, so a launcher that appeared
-  before its themed icon could otherwise stay without one until the next login.
+| Where | What |
+| --- | --- |
+| `~/.local/bin/odysseus-app`, `~/.local/bin/odysseus-tray` | the two programs |
+| `~/.local/share/applications/chrome-localhost__-Default.desktop` | the launcher, named after the app window's class |
+| `~/.local/share/icons/hicolor/*/apps/odysseus.png` | the icon, copied from your Odysseus checkout |
+| `~/.local/share/odysseus-app/` | the app window's browser profile, the two launcher variants and the grey icon |
+| `~/.config/systemd/user/odysseus-tray.service` | the tray service, enabled at login |
+| `~/.config/odysseus-app/config` | settings |
+| `~/.local/share/applications/chromium-browser.desktop` (or `chromium.desktop`) | KDE Plasma only, when needed: a copy of the browser's launcher (see below) |
+</details>
 
-## Troubleshooting
+## 🔧 How it works
 
-- **The window shows the browser's icon instead of Odysseus's.** First reopen the window: a window
-  that was already open before installing keeps its old icon. If the icon is still wrong, the window
-  class differs from the launcher's file name. Read the real class (on Plasma: *Window menu → More
-  actions → Configure special window settings*, or `xprop WM_CLASS` on X11). Then rename the launcher
-  in `~/.local/share/applications/` to `<class>.desktop` and set its `StartupWMClass` to the same
-  value. On KDE Plasma, also check that you did not install with `--no-browser-fix`.
+<details>
+<summary><b>Starting and stopping</b></summary>
+
+`odysseus-app` runs `podman-compose up -d` or `stop` (or `docker compose`) in the Odysseus checkout.
+After starting, it polls the URL until any HTTP answer comes back; a redirect to the login page
+counts. A lock file in `$XDG_RUNTIME_DIR` keeps two clicks from starting or stopping at the same
+time.
+
+Compose runs in its own transient systemd scope (`systemd-run --user --scope`). Rootless Podman
+leaves helper processes behind after `up`: `conmon` for each container, and `rootlessport`, which
+forwards the published ports. They stay in the cgroup of whoever ran `up`. The launcher runs as a
+transient app unit and the tray as a service, and when either unit ends, systemd kills everything
+left in it. The containers would still show as "Up", but their ports would stop answering. A
+dedicated scope keeps the helpers alive as long as the containers. The lock's file descriptor is also
+closed for compose, so the helpers do not keep holding the lock.
+</details>
+
+<details>
+<summary><b>State</b></summary>
+
+*Running* means the UI answers over HTTP. *Starting* means the container is up but the UI is not
+answering yet. *Stopped* covers everything else. The tray checks every 5 seconds.
+</details>
+
+<details>
+<summary><b>The app window and its taskbar icon</b></summary>
+
+The window is the browser in `--app` mode with its own `--user-data-dir`. The browser gives it a
+fixed class, its Wayland app_id, for example `chrome-localhost__-Default`. The launcher file is named
+after that class, as the browser does for its own installed web apps, so desktops match the window
+to it: it gets the Odysseus icon and groups with the pinned launcher.
+
+**KDE Plasma 6.8** checks something else first. It compares the window's resource name, which on
+Wayland is the browser's executable (`chromium-browser`), with each launcher's `StartupWMClass`.
+Fedora's Chromium launcher declares that same name (other distributions may too), so every
+Chromium window matched the browser's launcher, the Odysseus one included. When it finds this clash, `install.sh` writes a
+per-user copy of the browser's launcher without `StartupWMClass`, marked by a comment on its first line.
+Ordinary browser windows still match it by their app_id. Plasma's development branch already checks
+launcher file names first, which will make this step unnecessary. Use `--no-browser-fix` to skip it.
+After a browser update that changes its launcher, re-run `install.sh` to refresh the copy.
+</details>
+
+<details>
+<summary><b>The taskbar icon that changes colour</b></summary>
+
+A desktop cannot be told to change a pinned launcher's icon, but it re-reads a launcher whose file
+changes. `install.sh` writes two variants of the launcher: a coloured icon with only *Stop Odysseus*,
+and a grey icon with only *Start Odysseus*. When the tray sees the state change, it runs
+`odysseus-app --launcher on|off`. That copies the matching variant over the launcher and refreshes
+the desktop database. The copy goes through a temporary file and a rename, so the launcher never
+disappears; Plasma would otherwise drop its taskbar pin.
+</details>
+
+<details>
+<summary><b>The tray icon</b></summary>
+
+`odysseus-tray` implements StatusNotifierItem and dbusmenu directly over D-Bus with PyGObject. It
+needs no Qt or GTK toolkit and no extra Python packages. Its states are drawn from the Odysseus icon.
+Icons are always referenced by file path, never by theme name, because Plasma caches failed icon
+lookups.
+</details>
+
+<details>
+<summary><b>One window only</b></summary>
+
+On KDE Plasma, when the app window is already open, `odysseus-app` brings it to the front with a small
+KWin script instead of letting the browser open a second window. It supports both the Plasma 6 and
+Plasma 5 scripting APIs.
+</details>
+
+## 🩺 Troubleshooting
+
+- **The window shows the browser's icon, or opens next to the pinned icon instead of in it.** First
+  reopen the window: a window that was already open before installing keeps its old icon. On KDE
+  Plasma, make sure you did not install with `--no-browser-fix`. Otherwise the window's class
+  differs from the launcher's name. Read the real class (on Plasma: *window menu → More actions →
+  Configure special window settings*, or `xprop WM_CLASS` on X11), then report it in an issue.
 - **"Odysseus did not start"**: the notification gives the log path (`~/.cache/odysseus-app/compose.log`).
-  Port conflicts are a common cause. For example, SearXNG uses host port 8080 by default. Change it with
-  `SEARXNG_HOST_PORT` in Odysseus's `.env`.
-- **"Odysseus is not answering"**: the containers are up but the UI is not. Use `odysseus-app --logs`.
+  Port conflicts are a common cause. For example, Odysseus's SearXNG uses host port 8080 by default;
+  change it with `SEARXNG_HOST_PORT` in Odysseus's `.env`.
+- **"Odysseus is not answering"**: the containers are up but the UI is not. Run `odysseus-app --logs`.
 - **No tray icon on GNOME**: install the AppIndicator extension.
-- **Tray service status**: `systemctl --user status odysseus-tray`, and
-  `journalctl --user -u odysseus-tray` for its log.
+- **The tray icon itself**: check `systemctl --user status odysseus-tray` and its log with
+  `journalctl --user -u odysseus-tray`.
 
-## Uninstall
+## 🧹 Uninstall
 
 ```bash
 ./uninstall.sh           # keeps settings and the app window's browser profile
 ./uninstall.sh --purge   # also deletes them (you will have to log in to Odysseus again)
 ```
 
-Odysseus itself (the checkout, containers and data) is never touched. The copy of the browser's
-launcher written on KDE Plasma is removed too.
+`uninstall.sh` also unpins the launcher and removes the browser launcher copy. It never touches
+Odysseus itself: the checkout, containers and data stay as they are.
 
-## Credits
+## 🙏 Credits
 
-[Odysseus](https://github.com/odysseus-dev/odysseus) is developed by its own authors under the
-AGPL-3.0 license. This repository does not redistribute Odysseus code or assets. The icon is copied
-from your own Odysseus checkout at install time.
+All the real work is done by **[Odysseus](https://github.com/odysseus-dev/odysseus)**, the
+self-hosted AI workspace by its authors, released under the AGPL-3.0 license. Ithaca only gives it a
+home on the desktop. It does not redistribute any Odysseus code or assets: the sailboat icon is
+copied from your own Odysseus checkout when you install.
+
+## 📄 License
+
+[MIT](LICENSE)

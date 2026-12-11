@@ -72,6 +72,15 @@ responds() { curl -s -o /dev/null --max-time 2 "$ODYSSEUS_URL/"; }   # any HTTP 
 ICON="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/odysseus.png"
 [ -f "$ICON" ] || ICON=odysseus
 notify() { notify-send -a Odysseus -i "$ICON" "$@"; }
+# notify-send >= 0.8 can print a notification's id and replace it later (-p / -r), so "Starting…" turns
+# into "Ready"; older ones (e.g. Ubuntu 22.04) just show separate notifications.
+if notify-send --help 2>/dev/null | grep -q -- '--print-id'; then
+    notify_first() { notify -p "$@"; }
+    notify_next() { local id=$1; shift; notify ${id:+-r "$id"} "$@"; }
+else
+    notify_first() { notify "$@"; }
+    notify_next() { shift; notify "$@"; }
+fi
 
 # start/stop run in a subshell: the lock fd is closed when they return, so the browser exec'd
 # afterwards never inherits it. compose runs with the fd closed too ("9>&-"): the podman helpers
@@ -81,22 +90,22 @@ start() (
     exec 9>"$LOCK"
     flock 9 || exit 1            # one start/stop at a time (repeated clicks, tray + launcher)
     responds && exit 0
-    id=$(notify -p "$(tr_ "Avvio di Odysseus…" "Starting Odysseus…")" \
+    id=$(notify_first "$(tr_ "Avvio di Odysseus…" "Starting Odysseus…")" \
         "$(tr_ "Accendo i container: di solito ci vuole meno di un minuto." \
                "Starting the containers: it usually takes less than a minute.")")
     if ! (cd "$ODYSSEUS_DIR" && compose up -d) >"$LOG" 2>&1 9>&-; then
-        notify -r "$id" -u critical "$(tr_ "Odysseus non si è avviato" "Odysseus did not start")" \
+        notify_next "$id" -u critical "$(tr_ "Odysseus non si è avviato" "Odysseus did not start")" \
             "$(tr_ "Dettagli in" "Details in") $LOG"
         exit 1
     fi
     for ((i = 0; i < ODYSSEUS_WAIT; i++)); do
         if responds; then
-            notify -r "$id" -t 3000 "$(tr_ "Odysseus è pronto" "Odysseus is ready")" "$ODYSSEUS_URL"
+            notify_next "$id" -t 3000 "$(tr_ "Odysseus è pronto" "Odysseus is ready")" "$ODYSSEUS_URL"
             exit 0
         fi
         sleep 1
     done
-    notify -r "$id" -u critical "$(tr_ "Odysseus non risponde" "Odysseus is not answering")" \
+    notify_next "$id" -u critical "$(tr_ "Odysseus non risponde" "Odysseus is not answering")" \
         "$(tr_ "I container sono accesi ma l'interfaccia non risponde dopo ${ODYSSEUS_WAIT} s." \
                "The containers are up but the web UI is not answering after ${ODYSSEUS_WAIT} s.") odysseus-app --logs"
     exit 1
@@ -131,11 +140,17 @@ focus_window() {
     local cls="${ODYSSEUS_DESKTOP_ID%.desktop}" qdbus js sid
     [ -n "$cls" ] || return 1
     pgrep -u "$(id -u)" -f -- "--user-data-dir=$DATA/browser( |\$)" >/dev/null || return 1
-    qdbus=$(command -v qdbus6 || command -v qdbus) || return 1
+    qdbus=$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || command -v qdbus-qt5) || return 1
     js=$(mktemp -p "${XDG_RUNTIME_DIR:-/tmp}" odysseus-focus.XXXXXX.js) || return 1
     cat >"$js" <<EOF
-for (const w of workspace.windowList()) {
-    if (w.resourceClass === "$cls") { w.minimized = false; workspace.activeWindow = w; break; }
+// Plasma 6: windowList()/activeWindow; Plasma 5: clientList()/activeClient
+const windows = workspace.windowList ? workspace.windowList() : workspace.clientList();
+for (const w of windows) {
+    if (w.resourceClass === "$cls") {
+        w.minimized = false;
+        if (workspace.windowList) workspace.activeWindow = w; else workspace.activeClient = w;
+        break;
+    }
 }
 EOF
     "$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript odysseus-focus >/dev/null 2>&1
@@ -146,7 +161,7 @@ EOF
     [ -n "$sid" ] && [ "$sid" != -1 ]
 }
 
-browser() {
+browser() {   # the browser command line (ODYSSEUS_BROWSER may carry arguments)
     if [ -n "$ODYSSEUS_BROWSER" ]; then echo "$ODYSSEUS_BROWSER"; return; fi
     for b in chromium-browser chromium google-chrome-stable google-chrome brave-browser; do
         command -v "$b" >/dev/null && { echo "$b"; return; }
@@ -163,8 +178,9 @@ launcher() {
     [ -n "$ODYSSEUS_DESKTOP_ID" ] && [ -f "$src" ] && [ -f "$dst" ] || return 0
     cmp -s "$src" "$dst" && return 0
     cp "$src" "$dst.odysseus-tmp" && mv -f "$dst.odysseus-tmp" "$dst" || return 1
+    command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$dst")" >/dev/null 2>&1
     if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6 >/dev/null 2>&1
-    elif command -v update-desktop-database >/dev/null; then update-desktop-database "$(dirname "$dst")" >/dev/null 2>&1
+    elif command -v kbuildsycoca5 >/dev/null; then kbuildsycoca5 >/dev/null 2>&1
     fi
     return 0
 }
@@ -190,7 +206,8 @@ case "${1:-}" in
                        "Install Chromium or set ODYSSEUS_BROWSER in $CONF.")"
             exit 1
         }
-        exec "$b" --user-data-dir="$DATA/browser" --app="$ODYSSEUS_URL/" \
+        read -ra bcmd <<<"$b"
+        exec "${bcmd[@]}" --user-data-dir="$DATA/browser" --app="$ODYSSEUS_URL/" \
             --no-first-run --no-default-browser-check >/dev/null 2>&1 ;;
     -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "usage: odysseus-app [--start|--stop|--status|--started-at|--logs|--help]" >&2; exit 2 ;;

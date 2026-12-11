@@ -8,6 +8,9 @@
 #   odysseus-app --status     print running / starting / stopped
 #   odysseus-app --started-at print the Unix time the Odysseus container started (empty if off)
 #   odysseus-app --logs       follow the Odysseus container log
+#   odysseus-app --launcher on|off
+#                             show the launcher as running (coloured, "Stop") or off (grey, "Start");
+#                             the tray calls this whenever the state changes
 #
 # Settings: ~/.config/odysseus-app/config (shell KEY=value, written by install.sh), or the environment.
 set -u
@@ -151,12 +154,29 @@ browser() {
     return 1
 }
 
+# Swap the launcher file for one of the variants written by install.sh. The copy goes through a
+# temporary name that is not *.desktop and a rename, so the launcher never disappears (Plasma would
+# drop its taskbar pin); then the desktop database is refreshed so the taskbar re-reads it.
+launcher() {
+    local src="$DATA/launcher-$1.desktop" dst
+    dst="${XDG_DATA_HOME:-$HOME/.local/share}/applications/$ODYSSEUS_DESKTOP_ID"
+    [ -n "$ODYSSEUS_DESKTOP_ID" ] && [ -f "$src" ] && [ -f "$dst" ] || return 0
+    cmp -s "$src" "$dst" && return 0
+    cp "$src" "$dst.odysseus-tmp" && mv -f "$dst.odysseus-tmp" "$dst" || return 1
+    if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6 >/dev/null 2>&1
+    elif command -v update-desktop-database >/dev/null; then update-desktop-database "$(dirname "$dst")" >/dev/null 2>&1
+    fi
+    return 0
+}
+
 case "${1:-}" in
     --start) start ;;
     --stop) stop ;;
     --status)
         if responds; then echo running; elif [ -n "$(container)" ]; then echo starting; else echo stopped; fi ;;
     --started-at) started_at ;;
+    --launcher)
+        case "${2:-}" in on | off) launcher "$2" ;; *) echo "usage: odysseus-app --launcher on|off" >&2; exit 2 ;; esac ;;
     --logs)
         c=$(container -a)
         [ -n "$c" ] || { tr_ "Nessun container Odysseus trovato." "No Odysseus container found."; echo; exit 1; }
@@ -172,6 +192,6 @@ case "${1:-}" in
         }
         exec "$b" --user-data-dir="$DATA/browser" --app="$ODYSSEUS_URL/" \
             --no-first-run --no-default-browser-check >/dev/null 2>&1 ;;
-    -h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "usage: odysseus-app [--start|--stop|--status|--started-at|--logs|--help]" >&2; exit 2 ;;
 esac

@@ -5,7 +5,8 @@ Use a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) on the Li
 - **a launcher** in the application menu (and pinned to the taskbar if you want). One click opens
   Odysseus in its own window, with no address bar or tabs. If Odysseus is off, the click starts its
   containers first and waits until the web UI is ready.
-- **a tray icon** next to the clock, showing at a glance whether Odysseus is running. From it you can
+- **a tray icon** next to the clock, showing at a glance whether Odysseus is running. The launcher
+  in the taskbar turns grey and back in step with it. From it you can
   open, start, stop or restart Odysseus, or read its log, without a terminal.
 
 Odysseus runs as a compose stack: the app plus SearXNG, ChromaDB and ntfy. Stopping it when you are
@@ -20,7 +21,7 @@ project makes both of those a single click.
 | Piece | What it does |
 | --- | --- |
 | `odysseus-app` | Command-line launcher. Starts the stack if needed, waits for the UI, then opens it in a Chromium-family browser in `--app` mode with a dedicated profile. Also `--start`, `--stop`, `--status`, `--logs`. |
-| launcher (`chrome-localhost__-Default.desktop`) | Application-menu entry *Odysseus* with the Odysseus icon. The file is named after the app window's class (see [How it works](#how-it-works)). Right-click actions: *Start Odysseus (without opening a window)* and *Stop Odysseus*. |
+| launcher (`chrome-localhost__-Default.desktop`) | Application-menu entry *Odysseus* with the Odysseus icon. The file is named after the app window's class (see [How it works](#how-it-works)). With the tray installed, it follows Odysseus's state: coloured icon and *Stop Odysseus* while running, grey icon and *Start Odysseus* while off. Right-click actions: *Start Odysseus (without opening a window)* and *Stop Odysseus*. |
 | `odysseus-tray` | Tray icon (StatusNotifierItem): coloured when running, grey when off, blinking while starting or stopping. Left click opens Odysseus, starting it first if it is off. Right click opens the menu. |
 | `odysseus-tray.service` | systemd user service that starts the tray icon at login. |
 
@@ -62,6 +63,7 @@ Everything is installed for your user only, so no root is needed:
 | `~/.local/share/icons/hicolor/*/apps/odysseus.png` | the icon, copied from your Odysseus checkout |
 | `~/.config/systemd/user/odysseus-tray.service` | the tray service, enabled and started |
 | `~/.config/odysseus-app/config` | settings |
+| `~/.local/share/odysseus-app/launcher-{on,off}.desktop`, `odysseus-off.png` | with the tray: the two launcher variants (running / off) and the grey icon |
 | `~/.local/share/applications/chromium-browser.desktop` | KDE Plasma only, when needed: a copy of the browser's launcher without `StartupWMClass` |
 
 Options:
@@ -135,6 +137,13 @@ re-running `install.sh` rewrites it. Any value can also be set as an environment
   `StartupWMClass` alone is not enough on Plasma: the window also reports `chromium-browser` as its
   resource name, which matches the browser's own launcher, so the window would get the browser's
   icon. Re-running `install.sh` renames launchers from older versions and moves their taskbar pin.
+- **The launcher follows the state.** A desktop cannot be told to change a pinned launcher's icon,
+  but it re-reads a launcher when its file changes. `install.sh` writes two variants of the
+  launcher: coloured icon with only *Stop Odysseus*, and grey icon with only *Start Odysseus*.
+  Whenever the tray sees the state change, it runs `odysseus-app --launcher on|off`. That copies the
+  matching variant over the launcher and refreshes the desktop database. The copy goes through a
+  temporary file and a rename, so the launcher never disappears; Plasma would otherwise drop its
+  taskbar pin.
 - **One window only.** On KDE Plasma, opening Odysseus while its window is already open brings that
   window to the front (through a small KWin script) instead of opening a second one. This applies to
   the launcher, the tray and `odysseus-app`.

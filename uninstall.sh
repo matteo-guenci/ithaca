@@ -48,6 +48,9 @@ fi
 
 rm -f "$BIN/odysseus-app" "$BIN/odysseus-tray"
 for id in "${ids[@]}"; do rm -f "$DATA_HOME/applications/$id"; done
+# launcher variants swapped in by the tray, and the grey icon
+rm -f "$DATA_HOME/odysseus-app/launcher-on.desktop" "$DATA_HOME/odysseus-app/launcher-off.desktop" \
+    "$DATA_HOME/odysseus-app/odysseus-off.png"
 # the browser launcher copy written by install.sh (recognised by its first line)
 for f in "$DATA_HOME"/applications/*.desktop; do
     [ -f "$f" ] && head -n1 "$f" | grep -q '^# odysseus-desktop:' && rm -f "$f"

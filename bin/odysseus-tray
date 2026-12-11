@@ -252,6 +252,7 @@ class Tray:
         self.state = "stopped"
         self.busy = None             # "starting" / "stopping" while an action of ours is running
         self.since = None
+        self.launcher = None         # variant of the launcher last put in place ("on" / "off")
         self.pulse = 0
         self.anim = 0
         self.icons = {"on": pixmaps(), "off": pixmaps(grey=True, op=0.55), "dim": pixmaps(op=0.35)}
@@ -303,7 +304,15 @@ class Tray:
     def polled(self, st, since):
         if not self.busy:
             self.set_state(st if st in LABELS else "stopped", since)
+            self.sync_launcher()
         return False
+
+    def sync_launcher(self):
+        """Makes the launcher (taskbar / app menu) match: coloured while running, grey while off."""
+        want = {"running": "on", "stopped": "off"}.get(self.state)
+        if want and want != self.launcher:
+            self.launcher = want
+            threading.Thread(target=app, args=("--launcher", want), daemon=True).start()
 
     # -- actions
     def background(self, busy, steps, then=None):

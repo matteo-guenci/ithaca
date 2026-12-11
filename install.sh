@@ -109,8 +109,42 @@ mkdir -p "$APPS"
 # Icon by absolute path, not by theme name: Plasma caches failed icon lookups, so a launcher that
 # appeared before its themed icon could stay without one until the next login.
 ICON="$ICONS/512x512/apps/odysseus.png"
-sed -e "s#@BIN@#$BIN#g" -e "s#@WMCLASS@#$WMCLASS#g" -e "s#@ICON@#$ICON#g" \
-    share/odysseus.desktop.in >"$APPS/$DESKTOP_ID"
+render() {   # render <keep-action|all> <icon>: the launcher, with only one right-click action if asked
+    sed -e "s#@BIN@#$BIN#g" -e "s#@WMCLASS@#$WMCLASS#g" -e "s#@ICON@#$2#g" share/odysseus.desktop.in |
+        awk -v keep="$1" 'keep == "all" { print; next }
+            /^\[Desktop Action / { skip = ($0 != "[Desktop Action " keep "]") }
+            /^Actions=/ { print "Actions=" keep ";"; next }
+            !skip'
+}
+render all "$ICON" >"$APPS/$DESKTOP_ID"
+
+# With the tray, the launcher follows Odysseus's state: the tray swaps in one of these two variants
+# whenever it changes (coloured icon + "Stop" while running, grey icon + "Start" while off).
+# Desktops re-read a launcher when its file changes, so the taskbar icon greys out in step with the tray.
+LAUNCHER_DIR="$DATA_HOME/odysseus-app"
+if [ "$TRAY" = 1 ]; then
+    mkdir -p "$LAUNCHER_DIR"
+    python3 - "$ICON" "$LAUNCHER_DIR/odysseus-off.png" <<'PY'
+import sys
+import gi
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, GLib
+pb = GdkPixbuf.Pixbuf.new_from_file(sys.argv[1])
+if not pb.get_has_alpha():
+    pb = pb.add_alpha(False, 0, 0, 0)
+pb.saturate_and_pixelate(pb, 0.0, False)                       # grey
+w, h, rs = pb.get_width(), pb.get_height(), pb.get_rowstride()
+px = bytearray(pb.get_pixels())
+for i in range(3, len(px), 4):                                  # faded, like the tray's "off" icon
+    px[i] = px[i] * 55 // 100
+GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(px)), GdkPixbuf.Colorspace.RGB, True, 8, w, h, rs) \
+    .savev(sys.argv[2], "png", [], [])
+PY
+    render stop "$ICON" >"$LAUNCHER_DIR/launcher-on.desktop"
+    render start "$LAUNCHER_DIR/odysseus-off.png" >"$LAUNCHER_DIR/launcher-off.desktop"
+else
+    rm -f "$LAUNCHER_DIR/launcher-on.desktop" "$LAUNCHER_DIR/launcher-off.desktop" "$LAUNCHER_DIR/odysseus-off.png"
+fi
 # Launchers left by earlier versions (or for another URL): replaced, also in the taskbar. They are
 # deleted only after the taskbar pin has moved, because Plasma drops pins whose file disappears.
 OLD_IDS=(odysseus.desktop)

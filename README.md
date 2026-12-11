@@ -1,0 +1,158 @@
+# odysseus-desktop
+
+Use a self-hosted [Odysseus](https://github.com/odysseus-dev/odysseus) on the Linux desktop like a regular app:
+
+- **a launcher** in the application menu (and pinned to the taskbar if you want). One click opens
+  Odysseus in its own window, with no address bar or tabs. If Odysseus is off, the click starts its
+  containers first and waits until the web UI is ready.
+- **a tray icon** next to the clock, showing at a glance whether Odysseus is running. From it you can
+  open, start, stop or restart Odysseus, or read its log, without a terminal.
+
+Odysseus runs as a compose stack: the app plus SearXNG, ChromaDB and ntfy. Stopping it when you are
+not using it frees memory, and after a reboot the containers stay off until you start them. This
+project makes both of those a single click.
+
+> Unofficial helper, not affiliated with the Odysseus project. It does not contain or modify any
+> Odysseus code. It only starts and stops your existing installation and opens its web UI.
+
+## What you get
+
+| Piece | What it does |
+| --- | --- |
+| `odysseus-app` | Command-line launcher. Starts the stack if needed, waits for the UI, then opens it in a Chromium-family browser in `--app` mode with a dedicated profile. Also `--start`, `--stop`, `--status`, `--logs`. |
+| `odysseus.desktop` | Application-menu entry with the Odysseus icon. Right-click actions: *Start Odysseus (without opening a window)* and *Stop Odysseus*. |
+| `odysseus-tray` | Tray icon (StatusNotifierItem): coloured when running, grey when off, blinking while starting or stopping. Left click opens Odysseus, starting it first if it is off. Right click opens the menu. |
+| `odysseus-tray.service` | systemd user service that starts the tray icon at login. |
+
+Notifications report progress and errors ("Starting Odysseus…", "Odysseus is ready", failures with
+the path of the log). The interface is in Italian when the system language is Italian, otherwise in
+English.
+
+## Requirements
+
+- Linux desktop with a StatusNotifierItem tray. KDE Plasma works out of the box. On GNOME you need
+  the *AppIndicator and KStatusNotifierItem Support* extension. The launcher alone works on any
+  desktop.
+- An Odysseus checkout set up with its compose file (`docker-compose.yml`). See the
+  [Odysseus setup guide](https://github.com/odysseus-dev/odysseus/blob/main/website/setup.md).
+- **Podman** with `podman-compose`, or **Docker** with the compose plugin.
+- A Chromium-family browser: `chromium-browser`, `chromium`, `google-chrome` or `brave-browser`.
+- `curl`, `flock` (util-linux), `notify-send` (libnotify), Python 3 with PyGObject (GLib, Gio, GdkPixbuf).
+
+On Fedora:
+
+```bash
+sudo dnf install podman-compose chromium python3-gobject libnotify
+```
+
+## Install
+
+```bash
+git clone <this repository> odysseus-desktop
+cd odysseus-desktop
+./install.sh            # add --pin to also pin it to the KDE Plasma taskbar
+```
+
+Everything is installed for your user only, so no root is needed:
+
+| Where | What |
+| --- | --- |
+| `~/.local/bin/odysseus-app`, `~/.local/bin/odysseus-tray` | the two programs |
+| `~/.local/share/applications/odysseus.desktop` | the launcher |
+| `~/.local/share/icons/hicolor/*/apps/odysseus.png` | the icon, copied from your Odysseus checkout |
+| `~/.config/systemd/user/odysseus-tray.service` | the tray service, enabled and started |
+| `~/.config/odysseus-app/config` | settings |
+
+Options:
+
+| Option | Default |
+| --- | --- |
+| `--dir PATH` | `~/odysseus`, where your Odysseus checkout is |
+| `--url URL` | `http://localhost:<APP_PORT>`, read from the checkout's `.env` (7011 if unset) |
+| `--browser CMD` | first Chromium-family browser found |
+| `--no-tray` | install only the launcher |
+| `--pin` | pin the launcher to the KDE Plasma task manager |
+
+Running `./install.sh` again updates an existing installation.
+
+## Usage
+
+- **Application menu → Odysseus** or the pinned taskbar icon opens Odysseus, starting it if needed.
+  The first time, log in with your Odysseus account: the app window uses its own browser profile,
+  separate from your normal browsing.
+- **Tray icon**: left click opens Odysseus. Right click opens the menu: Open, Start, Stop, Restart,
+  Show log.
+- **Terminal**:
+
+  ```bash
+  odysseus-app             # open (start first if needed)
+  odysseus-app --start     # start the containers and wait for the UI
+  odysseus-app --stop      # stop the containers
+  odysseus-app --status    # running | starting | stopped
+  odysseus-app --logs      # follow the Odysseus container log
+  ```
+
+Stopping only stops the containers. Your data stays in Odysseus's `data/` directory and its volumes.
+
+## Configuration
+
+`~/.config/odysseus-app/config` is a shell file of `KEY=value` lines. `install.sh` writes it, and
+re-running `install.sh` rewrites it. Any value can also be set as an environment variable.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `ODYSSEUS_DIR` | Odysseus checkout (where `docker-compose.yml` is) | `~/odysseus` |
+| `ODYSSEUS_URL` | URL of the web UI | `http://localhost:7011` |
+| `ODYSSEUS_BROWSER` | browser command | first Chromium-family browser found |
+| `ODYSSEUS_ENGINE` | `podman` or `docker` | `podman` if installed |
+| `ODYSSEUS_WAIT` | seconds to wait for the UI after a start | `180` |
+| `ODYSSEUS_PROJECT` | compose project name | checkout directory name |
+| `ODYSSEUS_SERVICE` | compose service that serves the UI | `odysseus` |
+
+## How it works
+
+- **Start and stop** call `podman-compose up -d` or `stop` (or `docker compose`) in the Odysseus
+  checkout. After starting, the script polls the URL until it gets any HTTP answer (a redirect to the
+  login page counts). A lock file in `$XDG_RUNTIME_DIR` keeps two clicks from starting or stopping at
+  the same time.
+- **Status** comes from the same HTTP check plus the container list: *running* if the UI answers,
+  *starting* if the container is up but the UI is not answering yet, *stopped* otherwise. The tray
+  polls every 5 seconds.
+- **The app window** is the browser in `--app` mode with its own `--user-data-dir`
+  (`~/.local/share/odysseus-app/browser`). The browser gives that window a fixed class, for example
+  `chrome-localhost__-Default`. `install.sh` writes that class into the launcher as
+  `StartupWMClass`, so the desktop shows the window under the Odysseus icon and groups it with the
+  pinned launcher.
+- **The tray icon** implements StatusNotifierItem and dbusmenu directly over D-Bus with PyGObject. It
+  needs no Qt or GTK toolkit and no extra Python packages. Its states are drawn from the Odysseus icon
+  (full colour, grey, dimmed).
+
+## Troubleshooting
+
+- **The window shows the browser's icon instead of Odysseus's.** The window class did not match
+  `StartupWMClass`. Read the real class (on Plasma: *Window menu → More actions → Configure special
+  window settings*, or `xprop WM_CLASS` on X11), then fix `StartupWMClass` in
+  `~/.local/share/applications/odysseus.desktop`. A window that was already open before installing
+  keeps the old icon until you reopen it.
+- **"Odysseus did not start"**: the notification gives the log path (`~/.cache/odysseus-app/compose.log`).
+  Port conflicts are a common cause. For example, SearXNG uses host port 8080 by default. Change it with
+  `SEARXNG_HOST_PORT` in Odysseus's `.env`.
+- **"Odysseus is not answering"**: the containers are up but the UI is not. Use `odysseus-app --logs`.
+- **No tray icon on GNOME**: install the AppIndicator extension.
+- **Tray service status**: `systemctl --user status odysseus-tray`, and
+  `journalctl --user -u odysseus-tray` for its log.
+
+## Uninstall
+
+```bash
+./uninstall.sh           # keeps settings and the app window's browser profile
+./uninstall.sh --purge   # also deletes them (you will have to log in to Odysseus again)
+```
+
+Odysseus itself (the checkout, containers and data) is never touched.
+
+## Credits
+
+[Odysseus](https://github.com/odysseus-dev/odysseus) is developed by its own authors under the
+AGPL-3.0 license. This repository does not redistribute Odysseus code or assets. The icon is copied
+from your own Odysseus checkout at install time.

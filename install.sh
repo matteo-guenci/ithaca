@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# install.sh — install odysseus-app (launcher) and odysseus-tray (tray icon) for the current user.
+# No root needed: everything goes under ~/.local and ~/.config. Safe to run again to update.
+#
+#   ./install.sh [--dir PATH] [--url URL] [--browser CMD] [--no-tray] [--pin]
+#
+#   --dir PATH     the Odysseus checkout (default: ~/odysseus)
+#   --url URL      where the Odysseus web UI answers (default: http://localhost:<APP_PORT from .env, or 7011>)
+#   --browser CMD  Chromium-family browser to use (default: first of chromium-browser, chromium,
+#                  google-chrome-stable, google-chrome, brave-browser)
+#   --no-tray      install only the launcher, not the tray icon
+#   --pin          also pin the launcher to the KDE Plasma task manager
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+
+DIR="$HOME/odysseus"
+URL=""
+BROWSER=""
+TRAY=1
+PIN=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dir) DIR=$(realpath "$2"); shift 2 ;;
+        --url) URL="${2%/}"; shift 2 ;;
+        --browser) BROWSER="$2"; shift 2 ;;
+        --no-tray) TRAY=0; shift ;;
+        --pin) PIN=1; shift ;;
+        -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
+    esac
+done
+
+BIN="$HOME/.local/bin"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+APPS="$DATA_HOME/applications"
+ICONS="$DATA_HOME/icons/hicolor"
+UNITS="$CONFIG_HOME/systemd/user"
+CONF="$CONFIG_HOME/odysseus-app/config"
+
+die() { echo "install.sh: $*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ---------------------------------------------------------------- checks
+[ -f "$DIR/docker-compose.yml" ] || die "no docker-compose.yml in $DIR — point --dir to your Odysseus checkout"
+for s in 192 512; do
+    [ -f "$DIR/static/icons/icon-$s.png" ] || die "icon not found: $DIR/static/icons/icon-$s.png"
+done
+
+missing=()
+for c in curl flock notify-send python3; do have "$c" || missing+=("$c"); done
+if have podman; then
+    have podman-compose || podman compose version >/dev/null 2>&1 || missing+=("podman-compose")
+elif have docker; then
+    docker compose version >/dev/null 2>&1 || missing+=("docker compose plugin")
+else
+    missing+=("podman (or docker)")
+fi
+if [ -z "$BROWSER" ]; then
+    for b in chromium-browser chromium google-chrome-stable google-chrome brave-browser; do
+        have "$b" && { BROWSER="$b"; break; }
+    done
+fi
+[ -n "$BROWSER" ] && have "$BROWSER" || missing+=("a Chromium-family browser (e.g. chromium)")
+if [ "$TRAY" = 1 ] && ! python3 -c 'import gi; gi.require_version("GdkPixbuf", "2.0"); from gi.repository import Gio, GLib, GdkPixbuf' 2>/dev/null; then
+    missing+=("PyGObject with GdkPixbuf (python3-gobject)")
+fi
+[ ${#missing[@]} -eq 0 ] || die "missing: ${missing[*]}"
+
+# ---------------------------------------------------------------- settings
+if [ -z "$URL" ]; then
+    port=$(sed -n "s/^[[:space:]]*APP_PORT[[:space:]]*=[[:space:]]*[\"']\{0,1\}\([0-9]\{1,5\}\).*/\1/p" \
+        "$DIR/.env" 2>/dev/null | tail -n1)
+    URL="http://localhost:${port:-7011}"
+fi
+
+# The browser names an --app window "<prefix>-<host>_<path, / -> _>-<profile>" (Wayland app_id / X11 class).
+# The launcher declares it as StartupWMClass so the desktop matches the window to it (icon, pinning).
+host=$(sed -E 's#^[a-zA-Z]+://([^/:]+).*#\1#' <<<"$URL")
+path=$(sed -E 's#^[a-zA-Z]+://[^/]*##' <<<"$URL/")
+case "$BROWSER" in brave*) prefix=brave ;; *) prefix=chrome ;; esac
+WMCLASS="$prefix-${host}_${path//\//_}-Default"
+
+mkdir -p "$(dirname "$CONF")"
+{
+    echo "# odysseus-app settings (written by install.sh; edit freely, re-running install.sh rewrites it)"
+    printf 'ODYSSEUS_DIR=%q\n' "$DIR"
+    printf 'ODYSSEUS_URL=%q\n' "$URL"
+    printf 'ODYSSEUS_BROWSER=%q\n' "$BROWSER"
+    echo "# ODYSSEUS_ENGINE=podman   # or docker (default: podman if installed)"
+    echo "# ODYSSEUS_WAIT=180        # seconds to wait for the web UI after a start"
+} >"$CONF"
+
+# ---------------------------------------------------------------- files
+install -Dm755 bin/odysseus-app "$BIN/odysseus-app"
+for s in 192 512; do
+    install -Dm644 "$DIR/static/icons/icon-$s.png" "$ICONS/${s}x${s}/apps/odysseus.png"
+done
+mkdir -p "$APPS"
+sed -e "s#@BIN@#$BIN#g" -e "s#@WMCLASS@#$WMCLASS#g" share/odysseus.desktop.in >"$APPS/odysseus.desktop"
+have update-desktop-database && update-desktop-database "$APPS" >/dev/null 2>&1 || true
+have gtk-update-icon-cache && gtk-update-icon-cache -q -t "$ICONS" >/dev/null 2>&1 || true
+have kbuildsycoca6 && kbuildsycoca6 >/dev/null 2>&1 || true
+
+if [ "$TRAY" = 1 ]; then
+    install -Dm755 bin/odysseus-tray "$BIN/odysseus-tray"
+    install -Dm644 systemd/odysseus-tray.service "$UNITS/odysseus-tray.service"
+    systemctl --user daemon-reload
+    systemctl --user enable odysseus-tray.service >/dev/null 2>&1
+    systemctl --user restart odysseus-tray.service
+fi
+
+# ---------------------------------------------------------------- pin (KDE Plasma)
+if [ "$PIN" = 1 ]; then
+    qdbus=$(command -v qdbus6 || command -v qdbus || true)
+    [ -n "$qdbus" ] || die "--pin needs qdbus6 (KDE Plasma)"
+    "$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+        const id = "applications:odysseus.desktop";
+        for (const p of panels()) for (const w of p.widgets()) {
+            if (w.type !== "org.kde.plasma.icontasks" && w.type !== "org.kde.plasma.taskmanager") continue;
+            w.currentConfigGroup = ["General"];
+            const v = w.readConfig("launchers", []);
+            const l = (Array.isArray(v) ? v : String(v).split(",")).filter(x => x);
+            if (!l.includes(id)) { l.push(id); w.writeConfig("launchers", l); }
+        }' >/dev/null
+fi
+
+echo "Installed."
+echo "  launcher : $APPS/odysseus.desktop (app menu → Odysseus)"
+if [ "$TRAY" = 1 ]; then
+    echo "  commands : $BIN/odysseus-app, $BIN/odysseus-tray"
+else
+    echo "  command  : $BIN/odysseus-app"
+fi
+echo "  settings : $CONF"
+echo "  Odysseus : $DIR → $URL (browser: $BROWSER, window class: $WMCLASS)"
+[ "$TRAY" = 1 ] && echo "  tray     : systemd user service odysseus-tray (starts at login)"
+case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: $BIN is not in your PATH; the launcher and tray work anyway." ;; esac

@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Application
+Name=Odysseus
+GenericName=Local AI workspace
+GenericName[it]=Assistente AI locale
+Comment=Open Odysseus in its own window (starts it if it is off)
+Comment[it]=Apre Odysseus in una finestra sua (lo avvia se è spento)
+Exec=@BIN@/odysseus-app
+Icon=odysseus
+Terminal=false
+Categories=Utility;
+Keywords=AI;LLM;chat;agent;ollama;
+StartupNotify=true
+# Wayland app_id of the browser's --app window: groups the window with this launcher (icon, pinning)
+StartupWMClass=@WMCLASS@
+Actions=start;stop;
+
+[Desktop Action start]
+Name=Start Odysseus (without opening a window)
+Name[it]=Avvia Odysseus (senza aprire la finestra)
+Icon=media-playback-start
+Exec=@BIN@/odysseus-app --start
+
+[Desktop Action stop]
+Name=Stop Odysseus
+Name[it]=Ferma Odysseus
+Icon=media-playback-stop
+Exec=@BIN@/odysseus-app --stop

@@ -29,6 +29,7 @@ ODYSSEUS_WAIT="${ODYSSEUS_WAIT:-180}"                     # seconds to wait for 
 ODYSSEUS_DESKTOP_ID="${ODYSSEUS_DESKTOP_ID:-}"            # launcher file name = window class + .desktop
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/odysseus-app"
+ODYSSEUS_PROFILE="${ODYSSEUS_PROFILE:-$DATA/browser}"     # browser profile of the app window
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/odysseus-app"
 LOG="$CACHE/compose.log"
 LOCK="${XDG_RUNTIME_DIR:-$CACHE}/odysseus-app.lock"
@@ -139,7 +140,7 @@ focus_window() {
     [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] || return 1
     local cls="${ODYSSEUS_DESKTOP_ID%.desktop}" qdbus js sid
     [ -n "$cls" ] || return 1
-    pgrep -u "$(id -u)" -f -- "--user-data-dir=$DATA/browser( |\$)" >/dev/null || return 1
+    pgrep -u "$(id -u)" -f -- "--user-data-dir=$ODYSSEUS_PROFILE( |\$)" >/dev/null || return 1
     qdbus=$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || command -v qdbus-qt5) || return 1
     js=$(mktemp -p "${XDG_RUNTIME_DIR:-/tmp}" odysseus-focus.XXXXXX.js) || return 1
     cat >"$js" <<EOF
@@ -207,7 +208,7 @@ case "${1:-}" in
             exit 1
         }
         read -ra bcmd <<<"$b"
-        exec "${bcmd[@]}" --user-data-dir="$DATA/browser" --app="$ODYSSEUS_URL/" \
+        exec "${bcmd[@]}" --user-data-dir="$ODYSSEUS_PROFILE" --app="$ODYSSEUS_URL/" \
             --no-first-run --no-default-browser-check >/dev/null 2>&1 ;;
     -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "usage: odysseus-app [--start|--stop|--status|--started-at|--logs|--help]" >&2; exit 2 ;;

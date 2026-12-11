@@ -168,6 +168,8 @@ class Menu:
         props = {"label": e["label"]}
         if e.get("icon"):
             props["icon-name"] = e["icon"]
+        if e.get("icon_data"):
+            props["icon-data"] = e["icon_data"]
         if e.get("enabled") is False:
             props["enabled"] = False
         if e.get("action"):
@@ -177,7 +179,8 @@ class Menu:
 
     @staticmethod
     def props_variant(props):
-        return {k: GLib.Variant("b" if isinstance(v, bool) else "s", v) for k, v in props.items()}
+        return {k: GLib.Variant("b" if isinstance(v, bool) else "ay" if isinstance(v, bytes) else "s", v)
+                for k, v in props.items()}
 
     def variant(self, i, depth):
         props, children = self.items[i]
@@ -252,6 +255,8 @@ class Tray:
         self.pulse = 0
         self.anim = 0
         self.icons = {"on": pixmaps(), "off": pixmaps(grey=True, op=0.55), "dim": pixmaps(op=0.35)}
+        with open(ICON, "rb") as f:
+            self.png = f.read()       # menu icon by data, not by theme name (no icon-cache surprises)
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.menu = Menu(self.bus, self.menu_layout)
         self.name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
@@ -351,7 +356,7 @@ class Tray:
     def menu_layout(self):
         st, idle = self.state, not self.busy
         return [
-            dict(label=self.status_text(), icon="odysseus", enabled=False),
+            dict(label=self.status_text(), icon_data=self.png, enabled=False),
             None,
             dict(label=_("Apri Odysseus", "Open Odysseus"), icon="window-new",
                  enabled=idle or st == "running", action=self.open),

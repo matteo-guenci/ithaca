@@ -115,6 +115,13 @@ re-running `install.sh` rewrites it. Any value can also be set as an environment
   checkout. After starting, the script polls the URL until it gets any HTTP answer (a redirect to the
   login page counts). A lock file in `$XDG_RUNTIME_DIR` keeps two clicks from starting or stopping at
   the same time.
+- **Compose runs in its own transient systemd scope** (`systemd-run --user --scope`). Rootless
+  Podman leaves helper processes running after `up`: `conmon` for each container and `rootlessport`,
+  which forwards the published ports. They stay in the cgroup of whoever ran `up`. The launcher runs
+  as a transient app unit and the tray runs as a service, and when either unit ends, systemd kills
+  every process left in it. The containers would then still show as "Up", but their ports would stop
+  answering. A dedicated scope keeps the helpers alive for as long as the containers run. The lock's
+  file descriptor is also closed for compose, so the helpers do not keep holding the lock.
 - **Status** comes from the same HTTP check plus the container list: *running* if the UI answers,
   *starting* if the container is up but the UI is not answering yet, *stopped* otherwise. The tray
   polls every 5 seconds.
@@ -126,6 +133,9 @@ re-running `install.sh` rewrites it. Any value can also be set as an environment
 - **The tray icon** implements StatusNotifierItem and dbusmenu directly over D-Bus with PyGObject. It
   needs no Qt or GTK toolkit and no extra Python packages. Its states are drawn from the Odysseus icon
   (full colour, grey, dimmed).
+- **Icons are referenced by file path**, not by theme name. This applies to the launcher,
+  notifications and the tray menu. Plasma caches failed icon lookups, so a launcher that appeared
+  before its themed icon could otherwise stay without one until the next login.
 
 ## Troubleshooting
 

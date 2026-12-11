@@ -97,7 +97,11 @@ for s in 192 512; do
     install -Dm644 "$DIR/static/icons/icon-$s.png" "$ICONS/${s}x${s}/apps/odysseus.png"
 done
 mkdir -p "$APPS"
-sed -e "s#@BIN@#$BIN#g" -e "s#@WMCLASS@#$WMCLASS#g" share/odysseus.desktop.in >"$APPS/odysseus.desktop"
+# Icon by absolute path, not by theme name: Plasma caches failed icon lookups, so a launcher that
+# appeared before its themed icon could stay without one until the next login.
+ICON="$ICONS/512x512/apps/odysseus.png"
+sed -e "s#@BIN@#$BIN#g" -e "s#@WMCLASS@#$WMCLASS#g" -e "s#@ICON@#$ICON#g" \
+    share/odysseus.desktop.in >"$APPS/odysseus.desktop"
 have update-desktop-database && update-desktop-database "$APPS" >/dev/null 2>&1 || true
 have gtk-update-icon-cache && gtk-update-icon-cache -q -t "$ICONS" >/dev/null 2>&1 || true
 have kbuildsycoca6 && kbuildsycoca6 >/dev/null 2>&1 || true

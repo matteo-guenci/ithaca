@@ -37,11 +37,23 @@ if [ -z "$ODYSSEUS_ENGINE" ]; then
     if command -v podman >/dev/null; then ODYSSEUS_ENGINE=podman; else ODYSSEUS_ENGINE=docker; fi
 fi
 
+# Rootless podman leaves long-lived helpers behind after "up" (conmon per container, rootlessport
+# forwarding the published ports) in the cgroup of whoever ran it. odysseus-app is usually started
+# by the desktop (as a transient app-*.service) or by the tray's service, and when that unit ends
+# systemd kills everything left in it: the containers look "Up" but the ports stop answering.
+# So compose runs in its own transient scope, which lives on for as long as those helpers do.
 compose() {
+    local cmd
     if [ "$ODYSSEUS_ENGINE" = podman ] && command -v podman-compose >/dev/null; then
-        podman-compose "$@"
+        cmd=(podman-compose)
     else
-        "$ODYSSEUS_ENGINE" compose "$@"
+        cmd=("$ODYSSEUS_ENGINE" compose)
+    fi
+    if command -v systemd-run >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
+        systemd-run --user --scope --quiet --collect --unit="odysseus-compose-$(date +%s%N)" \
+            -- "${cmd[@]}" "$@"
+    else
+        "${cmd[@]}" "$@"
     fi
 }
 
@@ -53,18 +65,22 @@ container() {   # name of the (running, or with -a any) Odysseus UI container
 
 responds() { curl -s -o /dev/null --max-time 2 "$ODYSSEUS_URL/"; }   # any HTTP answer (even 302) = up
 
-notify() { notify-send -a Odysseus -i odysseus "$@"; }
+ICON="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/odysseus.png"
+[ -f "$ICON" ] || ICON=odysseus
+notify() { notify-send -a Odysseus -i "$ICON" "$@"; }
 
 # start/stop run in a subshell: the lock fd is closed when they return, so the browser exec'd
-# afterwards never inherits it (otherwise an open window would block every later start/stop).
+# afterwards never inherits it. compose runs with the fd closed too ("9>&-"): the podman helpers
+# above would otherwise hold the lock for as long as the containers run, blocking every later
+# start/stop.
 start() (
     exec 9>"$LOCK"
-    flock 9                      # one start/stop at a time (repeated clicks, tray + launcher)
+    flock 9 || exit 1            # one start/stop at a time (repeated clicks, tray + launcher)
     responds && exit 0
     id=$(notify -p "$(tr_ "Avvio di Odysseus…" "Starting Odysseus…")" \
         "$(tr_ "Accendo i container: di solito ci vuole meno di un minuto." \
                "Starting the containers: it usually takes less than a minute.")")
-    if ! (cd "$ODYSSEUS_DIR" && compose up -d) >"$LOG" 2>&1; then
+    if ! (cd "$ODYSSEUS_DIR" && compose up -d) >"$LOG" 2>&1 9>&-; then
         notify -r "$id" -u critical "$(tr_ "Odysseus non si è avviato" "Odysseus did not start")" \
             "$(tr_ "Dettagli in" "Details in") $LOG"
         exit 1
@@ -84,8 +100,8 @@ start() (
 
 stop() (
     exec 9>"$LOCK"
-    flock 9
-    if ! (cd "$ODYSSEUS_DIR" && compose stop) >"$LOG" 2>&1; then
+    flock 9 || exit 1
+    if ! (cd "$ODYSSEUS_DIR" && compose stop) >"$LOG" 2>&1 9>&-; then
         notify -u critical "$(tr_ "Odysseus non si è fermato" "Odysseus did not stop")" \
             "$(tr_ "Dettagli in" "Details in") $LOG"
         exit 1

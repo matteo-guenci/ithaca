@@ -49,6 +49,15 @@ def pixmaps(grey=False, op=1.0):
     return out
 
 
+def icon_variant(icons):
+    """IconPixmap value (a(iiay)) with the bytes packed in C. GLib.Variant("a(iiay)", icons) packs them one by
+    one in Python: ~0.2 s for the four sizes, paid again on every blink of the icon."""
+    return GLib.Variant.new_array(GLib.VariantType("(iiay)"), [
+        GLib.Variant.new_tuple(GLib.Variant("i", w), GLib.Variant("i", h),
+                               GLib.Variant.new_from_bytes(GLib.VariantType("ay"), GLib.Bytes.new(data), True))
+        for w, h, data in icons])
+
+
 def app(*args):
     """Runs odysseus-app and returns its stdout ("" on failure)."""
     try:
@@ -179,8 +188,8 @@ class Menu:
 
     @staticmethod
     def props_variant(props):
-        return {k: GLib.Variant("b" if isinstance(v, bool) else "ay" if isinstance(v, bytes) else "s", v)
-                for k, v in props.items()}
+        return {k: GLib.Variant.new_from_bytes(GLib.VariantType("ay"), GLib.Bytes.new(v), True) if isinstance(v, bytes)
+                else GLib.Variant("b" if isinstance(v, bool) else "s", v) for k, v in props.items()}
 
     def variant(self, i, depth):
         props, children = self.items[i]
@@ -255,7 +264,8 @@ class Tray:
         self.launcher = None         # variant of the launcher last put in place ("on" / "off")
         self.pulse = 0
         self.anim = 0
-        self.icons = {"on": pixmaps(), "off": pixmaps(grey=True, op=0.55), "dim": pixmaps(op=0.35)}
+        self.icons = {k: icon_variant(v) for k, v in
+                      {"on": pixmaps(), "off": pixmaps(grey=True, op=0.55), "dim": pixmaps(op=0.35)}.items()}
         with open(ICON, "rb") as f:
             self.png = f.read()       # menu icon by data, not by theme name (no icon-cache surprises)
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -412,7 +422,7 @@ class Tray:
                 icons = self.icons["dim" if self.pulse else "on"]
             else:
                 icons = self.icons["on" if self.state == "running" else "off"]
-            return GLib.Variant("a(iiay)", icons)
+            return icons
         if name == "ToolTip":
             t, b = self.tooltip()
             return GLib.Variant("(sa(iiay)ss)", ("", [], t, b))

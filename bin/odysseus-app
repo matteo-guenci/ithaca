@@ -9,6 +9,9 @@
 #   odysseus-app --status     print running / starting / stopped
 #   odysseus-app --started-at print the Unix time the Odysseus container started (empty if off)
 #   odysseus-app --logs       follow the Odysseus container log
+#   odysseus-app --aeolus-start / --aeolus-stop / --aeolus-status
+#                             Aeolus, the optional local model server (ODYSSEUS_AEOLUS_SERVICE): start it
+#                             and wait until it is loaded / stop it / print off|loading|on|failed|none
 #   odysseus-app --launcher on|off
 #                             show the launcher as running (coloured, "Stop") or off (grey, "Start");
 #                             the tray calls this whenever the state changes
@@ -28,6 +31,12 @@ ODYSSEUS_ENGINE="${ODYSSEUS_ENGINE:-}"                    # podman | docker (emp
 ODYSSEUS_BROWSER="${ODYSSEUS_BROWSER:-}"                  # empty: first Chromium-family browser found
 ODYSSEUS_WAIT="${ODYSSEUS_WAIT:-180}"                     # seconds to wait for the UI after a start
 ODYSSEUS_DESKTOP_ID="${ODYSSEUS_DESKTOP_ID:-}"            # launcher file name = window class + .desktop
+# Aeolus: an optional local model server (any: llama.cpp's llama-server, vLLM, ...) run as a systemd user
+# unit. Never started automatically: the tray menu offers to start/stop it when ODYSSEUS_AEOLUS_SERVICE
+# is set. (In the Odyssey, Aeolus, king of the winds, gives Odysseus the winds that bring his ship home.)
+ODYSSEUS_AEOLUS_SERVICE="${ODYSSEUS_AEOLUS_SERVICE:-}"    # e.g. my-model.service
+ODYSSEUS_AEOLUS_HEALTH="${ODYSSEUS_AEOLUS_HEALTH:-}"      # URL answering 2xx once the model is loaded
+ODYSSEUS_AEOLUS_WAIT="${ODYSSEUS_AEOLUS_WAIT:-300}"       # seconds to wait for it to load
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/odysseus-app"
 ODYSSEUS_PROFILE="${ODYSSEUS_PROFILE:-$DATA/browser}"     # browser profile of the app window
@@ -181,6 +190,67 @@ close_window() {
     return 0
 }
 
+# ---- Aeolus: optional local model server ----
+aeolus_state() {   # off | loading | on | failed | none (not configured)
+    [ -n "$ODYSSEUS_AEOLUS_SERVICE" ] || { echo none; return; }
+    case "$(systemctl --user is-active "$ODYSSEUS_AEOLUS_SERVICE" 2>/dev/null)" in
+        active)
+            if [ -z "$ODYSSEUS_AEOLUS_HEALTH" ] || curl -fs -o /dev/null --max-time 2 "$ODYSSEUS_AEOLUS_HEALTH"; then
+                echo on
+            else
+                echo loading
+            fi ;;
+        activating | reloading) echo loading ;;
+        failed) echo failed ;;
+        *) echo off ;;
+    esac
+}
+
+aeolus_start() (
+    [ -n "$ODYSSEUS_AEOLUS_SERVICE" ] || { echo "ODYSSEUS_AEOLUS_SERVICE is not set" >&2; exit 2; }
+    name=$(tr_ "Eolo" "Aeolus")
+    log="journalctl --user -u $ODYSSEUS_AEOLUS_SERVICE"
+    [ "$(aeolus_state)" = on ] && exit 0
+    systemctl --user reset-failed "$ODYSSEUS_AEOLUS_SERVICE" 2>/dev/null
+    id=$(notify_first "$(tr_ "Avvio di $name…" "Starting $name…")" \
+        "$(tr_ "Caricamento del modello locale: può richiedere un minuto." \
+               "Loading the local model: it can take a minute.")")
+    if ! systemctl --user start "$ODYSSEUS_AEOLUS_SERVICE" 2>/dev/null; then
+        notify_next "$id" -u critical "$(tr_ "$name non è partito" "$name did not start")" "$log"
+        exit 1
+    fi
+    # Without a readiness URL "on" only means "the unit is running": ask for 5 s in a row, so that a
+    # server that exits right away (e.g. no GPU memory left) is not reported as ready.
+    need=$([ -n "$ODYSSEUS_AEOLUS_HEALTH" ] && echo 1 || echo 5)
+    up=0
+    for ((i = 0; i < ODYSSEUS_AEOLUS_WAIT; i++)); do
+        state=$(aeolus_state)
+        if [ "$state" = on ]; then up=$((up + 1)); else up=0; fi
+        case "$state" in
+            on) if [ "$up" -ge "$need" ]; then
+                    notify_next "$id" -t 3000 "$(tr_ "$name è pronto" "$name is ready")" \
+                        "$(tr_ "Il modello locale è carico." "The local model is loaded.")"
+                    exit 0
+                fi ;;
+            failed | off)
+                notify_next "$id" -u critical "$(tr_ "$name non è partito" "$name did not start")" \
+                    "$(tr_ "Forse la memoria della GPU è occupata da altro. Dettagli:" \
+                           "The GPU memory may be in use by something else. Details:") $log"
+                exit 1 ;;
+        esac
+        sleep 1
+    done
+    notify_next "$id" -u critical "$(tr_ "$name non risponde" "$name is not answering")" "$log"
+    exit 1
+)
+
+aeolus_stop() {
+    [ -n "$ODYSSEUS_AEOLUS_SERVICE" ] || { echo "ODYSSEUS_AEOLUS_SERVICE is not set" >&2; exit 2; }
+    systemctl --user stop "$ODYSSEUS_AEOLUS_SERVICE" 2>/dev/null
+    systemctl --user reset-failed "$ODYSSEUS_AEOLUS_SERVICE" 2>/dev/null
+    return 0
+}
+
 browser() {   # the browser command line (ODYSSEUS_BROWSER may carry arguments)
     if [ -n "$ODYSSEUS_BROWSER" ]; then echo "$ODYSSEUS_BROWSER"; return; fi
     for b in chromium-browser chromium google-chrome-stable google-chrome brave-browser; do
@@ -213,6 +283,9 @@ case "${1:-}" in
     --status)
         if responds; then echo running; elif [ -n "$(container)" ]; then echo starting; else echo stopped; fi ;;
     --started-at) started_at ;;
+    --aeolus-status) aeolus_state ;;
+    --aeolus-start) aeolus_start ;;
+    --aeolus-stop) aeolus_stop ;;
     --launcher)
         case "${2:-}" in on | off) launcher "$2" ;; *) echo "usage: odysseus-app --launcher on|off" >&2; exit 2 ;; esac ;;
     --logs)
@@ -231,6 +304,6 @@ case "${1:-}" in
         read -ra bcmd <<<"$b"
         exec "${bcmd[@]}" --user-data-dir="$ODYSSEUS_PROFILE" --app="$ODYSSEUS_URL/" \
             --no-first-run --no-default-browser-check >/dev/null 2>&1 ;;
-    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
-    *) echo "usage: odysseus-app [--start|--stop|--status|--started-at|--logs|--help]" >&2; exit 2 ;;
+    -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "usage: odysseus-app [--start|--stop|--status|--started-at|--logs|--aeolus-start|--aeolus-stop|--aeolus-status|--help]" >&2; exit 2 ;;
 esac

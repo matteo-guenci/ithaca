@@ -261,6 +261,8 @@ class Tray:
     def __init__(self):
         self.state = "stopped"
         self.busy = None             # "starting" / "stopping" while an action of ours is running
+        self.aeolus = "none"         # Aeolus, the optional local model server: off|loading|on|failed|none
+        self.aeolus_busy = None      # "loading" / "stopping" while we start or stop it
         self.since = None
         self.launcher = None         # variant of the launcher last put in place ("on" / "off")
         self.pulse = 0
@@ -302,20 +304,22 @@ class Tray:
         return True
 
     def poll(self):
-        if self.busy:
-            return True
-
         def work():
-            st = app("--status")
-            since = started_at() if st == "running" and self.state != "running" else None
-            GLib.idle_add(self.polled, st, since)
+            st = since = None
+            if not self.busy:
+                st = app("--status")
+                since = started_at() if st == "running" and self.state != "running" else None
+            GLib.idle_add(self.polled, st, since, app("--aeolus-status") or "none")
         threading.Thread(target=work, daemon=True).start()
         return True
 
-    def polled(self, st, since):
-        if not self.busy:
+    def polled(self, st, since, aeolus):
+        if st is not None and not self.busy:
             self.set_state(st if st in LABELS else "stopped", since)
             self.sync_launcher()
+        if not self.aeolus_busy and aeolus != self.aeolus:
+            self.aeolus = aeolus
+            self.menu.refresh()
         return False
 
     def sync_launcher(self):
@@ -369,6 +373,42 @@ class Tray:
     def restart(self):
         self.background("stopping", [["--stop", "--keep-window"], ["--start"]])
 
+    # -- Aeolus, the optional local model server (never started automatically). In the Odyssey,
+    #    Aeolus, king of the winds, gives Odysseus the winds that bring his ship home.
+    def aeolus_toggle(self):
+        if self.aeolus_busy or self.aeolus == "none":
+            return
+        stopping = self.aeolus in ("on", "loading")
+        self.aeolus_busy = "stopping" if stopping else "loading"
+        self.aeolus = self.aeolus_busy
+        self.menu.refresh()
+
+        def work():
+            app_wait("--aeolus-stop" if stopping else "--aeolus-start")
+            GLib.idle_add(self.aeolus_done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def aeolus_done(self):
+        self.aeolus_busy = None
+        self.poll()
+        return False
+
+    def aeolus_items(self):
+        if self.aeolus == "none":
+            return []
+        name = _("Eolo", "Aeolus")
+        status = {"on": _("acceso", "on"), "loading": _("in caricamento…", "loading…"),
+                  "stopping": _("spegnimento…", "stopping…"), "off": _("spento", "off"),
+                  "failed": _("non partito, vedi log", "failed, see log")}.get(self.aeolus, self.aeolus)
+        active = self.aeolus in ("on", "loading")
+        return [
+            dict(label=f"{name}: {status}", icon="weather-windy", enabled=False),
+            dict(label=(_("Spegni ", "Stop ") if active else _("Accendi ", "Start ")) + name,
+                 icon="media-playback-stop" if active else "media-playback-start",
+                 enabled=not self.aeolus_busy, action=self.aeolus_toggle),
+            None,
+        ]
+
     @staticmethod
     def logs():
         terminal([APP, "--logs"])
@@ -388,6 +428,7 @@ class Tray:
             dict(label=_("Riavvia", "Restart"), icon="view-refresh", enabled=idle and st == "running",
                  action=self.restart),
             None,
+            *self.aeolus_items(),
             dict(label=_("Mostra log", "Show log"), icon="utilities-terminal", enabled=st != "stopped",
                  action=self.logs),
         ]

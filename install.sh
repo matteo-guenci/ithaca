@@ -12,6 +12,10 @@
 #   --pin          also pin the launcher to the KDE Plasma task manager
 #   --no-browser-fix  on KDE Plasma, do not write the per-user copy of the browser's launcher that
 #                  lets the Odysseus window get its own taskbar icon (see README, "How it works")
+#   --aeolus-service UNIT  Aeolus: an optional local model server (systemd user unit) that the tray
+#                  menu can start and stop (see README, "Aeolus")
+#   --aeolus-health URL    URL that answers once that model is loaded
+#                  (both are kept from the existing settings when not given again)
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 
@@ -21,6 +25,7 @@ BROWSER=""
 TRAY=1
 PIN=0
 FIX_BROWSER=1
+AEOLUS_SERVICE="" AEOLUS_HEALTH=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dir) DIR=$(realpath "$2"); shift 2 ;;
@@ -29,7 +34,9 @@ while [ $# -gt 0 ]; do
         --no-tray) TRAY=0; shift ;;
         --pin) PIN=1; shift ;;
         --no-browser-fix) FIX_BROWSER=0; shift ;;
-        -h | --help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --aeolus-service) AEOLUS_SERVICE="$2"; shift 2 ;;
+        --aeolus-health) AEOLUS_HEALTH="$2"; shift 2 ;;
+        -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -118,6 +125,14 @@ WMCLASS="$prefix-${host}_${path//\//_}-Default"
 DESKTOP_ID="$WMCLASS.desktop"
 
 mkdir -p "$(dirname "$CONF")"
+# Aeolus (optional local model server): keep what the settings already say unless given again
+# (ODYSSEUS_MODEL_* is the name the same settings had in development builds)
+if [ -f "$CONF" ]; then
+    old=$(bash -c '. "$1" 2>/dev/null
+        printf "%s\n%s\n" "${ODYSSEUS_AEOLUS_SERVICE:-${ODYSSEUS_MODEL_SERVICE:-}}" "${ODYSSEUS_AEOLUS_HEALTH:-${ODYSSEUS_MODEL_HEALTH:-}}"' _ "$CONF")
+    { read -r old_service; read -r old_health; } <<<"$old" || true
+    AEOLUS_SERVICE=${AEOLUS_SERVICE:-$old_service}; AEOLUS_HEALTH=${AEOLUS_HEALTH:-$old_health}
+fi
 {
     echo "# odysseus-app settings (written by install.sh; edit freely, re-running install.sh rewrites it)"
     printf 'ODYSSEUS_DIR=%q\n' "$DIR"
@@ -126,6 +141,14 @@ mkdir -p "$(dirname "$CONF")"
     printf 'ODYSSEUS_DESKTOP_ID=%q   # launcher file name (matches the window class)\n' "$DESKTOP_ID"
     echo "# ODYSSEUS_ENGINE=podman   # or docker (default: podman if installed)"
     echo "# ODYSSEUS_WAIT=180        # seconds to wait for the web UI after a start"
+    echo "# Aeolus: optional local model server that the tray menu can start/stop (never automatic)"
+    if [ -n "$AEOLUS_SERVICE" ]; then
+        printf 'ODYSSEUS_AEOLUS_SERVICE=%q\n' "$AEOLUS_SERVICE"
+        [ -n "$AEOLUS_HEALTH" ] && printf 'ODYSSEUS_AEOLUS_HEALTH=%q\n' "$AEOLUS_HEALTH"
+    else
+        echo "# ODYSSEUS_AEOLUS_SERVICE=my-model.service"
+        echo "# ODYSSEUS_AEOLUS_HEALTH=http://localhost:8080/health"
+    fi
 } >"$CONF"
 
 # ---------------------------------------------------------------- files

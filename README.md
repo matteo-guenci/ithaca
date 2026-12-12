@@ -57,6 +57,10 @@ starts, both turn coloured once it runs, and the taskbar button lights up while 
 - **Start and stop without a terminal.** Use the tray menu (*Open*, *Start*, *Stop*, *Restart*,
   *Show log*) or right-click the taskbar icon. Odysseus is a stack of containers (the app, SearXNG,
   ChromaDB, ntfy), so stopping it when you are not using it frees memory.
+- **Optional: Aeolus, your local model on demand.** If you run a local model server, Ithaca can
+  start and stop it from the tray menu (*Start Aeolus*, *Stop Aeolus*) and show whether it is loaded.
+  It is never started automatically, so it only takes GPU memory when you want it. See
+  [Aeolus](#aeolus-your-local-model-on-demand-optional).
 - **Never two windows.** Opening Odysseus while it is already open brings the existing window to the
   front (KDE Plasma).
 - **Notifications** report progress and errors: *Starting Odysseus…*, *Odysseus is ready*, or what
@@ -161,6 +165,8 @@ That's it: *Odysseus* now appears in the application menu, and the sailboat appe
 | `--browser CMD` | first of `chromium-browser`, `chromium`, `google-chrome-stable`, `google-chrome`, `brave-browser` |
 | `--pin` | pin the launcher to the KDE Plasma taskbar |
 | `--no-tray` | install only the launcher, without the tray icon. The taskbar icon then does not change colour |
+| `--aeolus-service UNIT` | Aeolus: your local model server, as a systemd user unit (see [Aeolus](#aeolus-your-local-model-on-demand-optional)) |
+| `--aeolus-health URL` | URL that answers once that model is loaded, e.g. `http://localhost:8080/health` |
 | `--no-browser-fix` | KDE Plasma: skip the browser launcher tweak described in [How it works](#how-it-works) |
 
 Run `./install.sh` again at any time to update or change options.
@@ -171,7 +177,7 @@ Run `./install.sh` again at any time to update or change options.
   time, log in with your Odysseus account. The app window keeps its own browser profile, separate from
   your normal browsing.
 - **Tray icon**: left click opens Odysseus. Right click shows *Open*, *Start*, *Stop*, *Restart* and
-  *Show log*.
+  *Show log*, plus *Aeolus* (your local model's state, *Start* and *Stop*) if you set it up.
 - **Taskbar icon**: right click shows *Stop Odysseus* or *Start Odysseus*, depending on the state.
 - **Terminal**:
 
@@ -181,6 +187,7 @@ Run `./install.sh` again at any time to update or change options.
   odysseus-app --stop      # close the window and stop the containers
   odysseus-app --status    # running | starting | stopped
   odysseus-app --logs      # follow the Odysseus container log
+  odysseus-app --aeolus-start | --aeolus-stop | --aeolus-status   # Aeolus, if configured
   ```
 
 *Stop*, from the tray or the taskbar, closes the Odysseus window and stops the containers. Your
@@ -200,6 +207,9 @@ until you stop it.
 | `ODYSSEUS_BROWSER` | browser command (may include arguments) | first Chromium-family browser found |
 | `ODYSSEUS_ENGINE` | `podman` or `docker` | `podman` if installed |
 | `ODYSSEUS_WAIT` | seconds to wait for the web UI after a start | `180` |
+| `ODYSSEUS_AEOLUS_SERVICE` | Aeolus: the systemd user unit of your local model server | not set: Aeolus is not in the menu |
+| `ODYSSEUS_AEOLUS_HEALTH` | URL answering once that model is loaded | not set: running for 5 s counts as ready |
+| `ODYSSEUS_AEOLUS_WAIT` | seconds to wait for the model to load | `300` |
 | `ODYSSEUS_PROFILE` | browser profile folder of the app window | `~/.local/share/odysseus-app/browser` |
 | `ODYSSEUS_PROJECT` | compose project name | checkout folder name |
 | `ODYSSEUS_SERVICE` | compose service that serves the UI | `odysseus` |
@@ -217,6 +227,79 @@ until you stop it.
 | `~/.config/odysseus-app/config` | settings |
 | `~/.local/share/applications/chromium-browser.desktop` (or `chromium.desktop`) | KDE Plasma only, when needed: a copy of the browser's launcher (see below) |
 </details>
+
+## Aeolus: your local model on demand (optional)
+
+> *In the Odyssey, Aeolus, king of the winds, welcomes Odysseus and gives him a bag holding every
+> wind, so that his ship can sail home to Ithaca.*
+
+Odysseus is the sail, Ithaca is home, and **Aeolus is the wind**: the local model that drives it. In
+Ithaca, Aeolus is a switch for a model server running on your own machine, whatever it is:
+llama.cpp's `llama-server`, vLLM, or anything else that Odysseus can use as an OpenAI-compatible
+endpoint. Ithaca does not know or care which model it serves.
+
+**Why it exists.** Odysseus runs in a container. That keeps its agents away from your files, but it
+also means Odysseus cannot start programs or use the GPU on your machine. So a fast local model runs
+outside it, as a normal service, and Odysseus connects to it over HTTP. Ithaca runs outside the
+container too, so it can start and stop that service for you, without giving Odysseus any access to
+your account.
+
+**How it behaves.**
+
+- The tray menu shows *Aeolus: off*, *loading…*, *on*, or *failed, see log*, and offers *Start Aeolus*
+  or *Stop Aeolus*. Its labels follow the system language (*Eolo* in Italian).
+- *Start Aeolus* starts the service, waits until the model is loaded, and notifies you when it is
+  ready, or tells you if it failed.
+- It is **never started automatically**, not even with Odysseus. Models are big: a 35B model can
+  take 15–20 GB of GPU memory, so it only runs while you want it to.
+- *Stop* for Odysseus does not stop Aeolus, and the other way round.
+
+### Setting it up
+
+1. **Run your model server as a systemd user service**, for example
+   `~/.config/systemd/user/my-model.service`:
+
+   ```ini
+   [Unit]
+   Description=My local model (llama.cpp)
+
+   [Service]
+   Environment=LLAMA_API_KEY=a-long-random-key
+   ExecStart=/path/to/llama-server -m /path/to/model.gguf -ngl 99 --host 0.0.0.0 --port 8082
+   Restart=no
+   ```
+
+   `Restart=no` matters. If the GPU memory is taken by something else, the server fails once and the
+   menu shows *failed*, instead of systemd retrying forever.
+
+2. **Give it to Aeolus:**
+
+   ```bash
+   ./install.sh --aeolus-service my-model.service --aeolus-health http://localhost:8082/health
+   ```
+
+   The health URL lets Ithaca tell "running" from "loaded". llama.cpp's `/health` answers only once
+   the model is ready. Without it, the service running for 5 seconds counts as ready.
+
+3. **Connect Odysseus to it**, once, in *Settings*: add an OpenAI-compatible endpoint
+   `http://host.docker.internal:8082/v1` with the API key.
+
+### Keeping it private
+
+A container cannot reach a server that listens only on `127.0.0.1`: its connections arrive at the
+host on the host's network address. That is why the example uses `--host 0.0.0.0`, which also makes
+the server reachable from your network. On Fedora, the default firewall zone leaves ports above 1024
+open, so protect the server twice:
+
+- **an API key** (`LLAMA_API_KEY`, or `--api-key`), without which the server refuses requests;
+- **a firewall rule** that rejects the port from the network. Connections from the machine itself,
+  the container's included, are not affected:
+
+  ```bash
+  sudo firewall-cmd --permanent --zone=FedoraWorkstation \
+       --add-rich-rule='rule port port="8082" protocol="tcp" reject'
+  sudo firewall-cmd --reload
+  ```
 
 ## How it works
 

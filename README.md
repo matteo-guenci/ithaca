@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.png" width="180" alt="Ithaca logo: an island with a temple and an olive branch above a wave">
+
 # Ithaca
 
 **A desktop home for [Odysseus](https://github.com/odysseus-dev/odysseus) on Linux**

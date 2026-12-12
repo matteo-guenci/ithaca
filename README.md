@@ -32,7 +32,8 @@ from the taskbar or the system tray.
 </p>
 
 Click the sailboat in the tray and Odysseus starts, then opens as an app in its own window. *Stop*
-in the tray menu turns it off, and the sailboats in the tray and on the taskbar go grey again.
+in the tray menu closes the window and turns Odysseus off, and the sailboats in the tray and on the
+taskbar go grey again.
 <sub>(An illustration drawn by [`docs/make-demo.py`](docs/make-demo.py), not a screen recording.)</sub>
 
 <p align="center">
@@ -42,7 +43,7 @@ in the tray menu turns it off, and the sailboats in the tray and on the taskbar 
 
 Close-up of the two icons. Both are grey while Odysseus is off. The tray icon blinks while Odysseus
 starts, both turn coloured once it runs, and the taskbar button lights up while the window is open.
-After *Stop* they go grey again.
+*Stop* closes the window and they go grey again.
 <sub>(A reconstruction with the real icon files on a KDE Plasma style panel, drawn by
 [`docs/make-icons.py`](docs/make-icons.py).)</sub>
 
@@ -177,14 +178,15 @@ Run `./install.sh` again at any time to update or change options.
   ```bash
   odysseus-app             # open (start first if needed)
   odysseus-app --start     # start the containers and wait for the web UI
-  odysseus-app --stop      # stop the containers
+  odysseus-app --stop      # close the window and stop the containers
   odysseus-app --status    # running | starting | stopped
   odysseus-app --logs      # follow the Odysseus container log
   ```
 
-Stopping only stops the containers. Your chats, documents and settings stay in Odysseus's `data/`
-folder and volumes. Closing the window does not stop Odysseus, and stopping Odysseus does not close
-the window: it shows an error until Odysseus runs again.
+*Stop*, from the tray or the taskbar, closes the Odysseus window and stops the containers. Your
+chats, documents and settings stay in Odysseus's `data/` folder and volumes. *Restart* keeps the
+window open. Closing the window yourself does not stop Odysseus: it keeps running in the background
+until you stop it.
 
 ## Configuration
 

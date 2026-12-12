@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Renders docs/icons.gif: a close-up of Ithaca's two icons, the launcher on the taskbar and the tray
-icon, going through off -> starting -> running (window open) -> stopping -> off.
+icon, going through off -> starting -> running (window open) -> stopping (the window closes) -> off.
 
 It is a reconstruction, not a screen recording: it uses the real icon files (Odysseus's sailboat as
 installed, the grey "off" variant install.sh generates, and the same 35 % "dim" frame the tray blinks
@@ -70,9 +70,8 @@ TIMELINE = [
     (3.2, "Starting…", "off", False, "blink"),
     (1.0, "Running", "on", False, "on"),
     (2.4, "Running · window open", "on", True, "on"),
-    (1.6, "Stopping…", "on", True, "blink"),
-    (1.4, "Off · window still open", "off", True, "off"),
-    (1.6, "Off", "off", False, "off"),
+    (1.6, "Stopping… · window closed", "on", False, "blink"),
+    (2.4, "Off", "off", False, "off"),
 ]
 BLINK = 0.4                             # seconds per blink phase
 FADE = 0.15                             # cross-fade between states

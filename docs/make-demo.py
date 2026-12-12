@@ -2,8 +2,8 @@
 """Renders docs/demo.gif: an illustrated (not recorded) walk-through of Ithaca.
 
 A stylised desktop: click the sailboat in the tray, Odysseus starts (the icon blinks), its window
-opens and the taskbar launcher lights up; then Stop from the tray menu, both sailboats go grey,
-the window is closed. The sailboat is drawn here, it is not the Odysseus logo.
+opens and the taskbar launcher lights up; then Stop from the tray menu closes the window and both
+sailboats go grey. The sailboat is drawn here, it is not the Odysseus logo.
 
 Needs Pillow and ffmpeg.   Usage: python3 docs/make-demo.py [out.gif]
 """
@@ -229,17 +229,16 @@ CAPTIONS = [
     (0.0, 1.2, "Odysseus is off: both sailboats are grey"),
     (1.2, 5.1, "Click the sailboat in the tray: Odysseus starts"),
     (5.1, 7.6, "…and opens as an app, in its own window"),
-    (7.6, 10.0, "Stop it from the tray menu"),
+    (7.6, 10.0, "Stop it from the tray menu: the window closes too"),
     (10.0, 14.0, "Off again: both sailboats go grey"),
 ]
 CENTER = (W / 2, H / 2 + 40)
-CLOSE_BTN = (WIN_POS[0] + WIN_W - 50 + 2 * 17 + 5.5, WIN_POS[1] + 14.5)
 STOP = menu_item_center("Stop")
 CURSOR_PATH = [  # (t0, t1, from, to)
     (1.2, 2.1, CENTER, TRAY), (6.8, 7.6, TRAY, (TRAY[0] + 2, TRAY[1])), (8.1, 8.8, (TRAY[0] + 2, TRAY[1]), STOP),
-    (10.6, 11.4, STOP, CLOSE_BTN), (12.4, 13.6, CLOSE_BTN, CENTER),
+    (10.8, 12.2, STOP, CENTER),
 ]
-CLICKS = [2.2, 7.7, 9.0, 11.5]
+CLICKS = [2.2, 7.7, 9.0]
 
 
 def cursor_pos(t):
@@ -256,7 +255,7 @@ def frame(t):
     d = ImageDraw.Draw(img)
     starting, running = 2.3 <= t < 5.0, 5.0 <= t < 9.1
     stopping = 9.1 <= t < 10.0
-    window = between(t, 5.2, 5.55) * (1 - between(t, 11.6, 11.95))
+    window = between(t, 5.2, 5.55) * (1 - between(t, 9.1, 9.45))     # Stop closes the window
     # taskbar launcher: active while the window is open, coloured while running
     if window > 0.5:
         d.rounded_rectangle(s(*TASK), 7 * S, fill=(52, 66, 92, 255))

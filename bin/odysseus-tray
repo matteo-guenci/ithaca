@@ -367,7 +367,7 @@ class Tray:
         self.background("stopping", [["--stop"]])
 
     def restart(self):
-        self.background("stopping", [["--stop"], ["--start"]])
+        self.background("stopping", [["--stop", "--keep-window"], ["--start"]])
 
     @staticmethod
     def logs():

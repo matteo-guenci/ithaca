@@ -4,7 +4,8 @@
 #   odysseus-app              open Odysseus in its own window (Chromium-family browser in --app mode,
 #                             dedicated profile); start the containers first if they are off
 #   odysseus-app --start      start the containers and wait until the web UI answers
-#   odysseus-app --stop       stop the containers (data stays in the Odysseus data dir and volumes)
+#   odysseus-app --stop       close the app window and stop the containers (data stays in the Odysseus
+#                             data dir and volumes); --stop --keep-window leaves the window open
 #   odysseus-app --status     print running / starting / stopped
 #   odysseus-app --started-at print the Unix time the Odysseus container started (empty if off)
 #   odysseus-app --logs       follow the Odysseus container log
@@ -133,33 +134,51 @@ started_at() {
     fi
 }
 
-# KDE Plasma: if the Odysseus window is already open, bring it to the front instead of opening a
-# second one (the browser would open another --app window). The browser exits when its last window
-# closes, so "a browser running with our profile" means "the window is open".
-focus_window() {
+# The app window is the browser running with our dedicated profile: it exits when its last window
+# closes, so "that browser is running" means "the window is open". Its main process owns the window.
+window_pid() { pgrep -o -u "$(id -u)" -f -- "--user-data-dir=$ODYSSEUS_PROFILE( |\$)"; }
+
+kwin_run() {   # kwin_run <name> <js>: run a one-off KWin script (KDE Plasma); fails elsewhere
     [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] || return 1
-    local cls="${ODYSSEUS_DESKTOP_ID%.desktop}" qdbus js sid
-    [ -n "$cls" ] || return 1
-    pgrep -u "$(id -u)" -f -- "--user-data-dir=$ODYSSEUS_PROFILE( |\$)" >/dev/null || return 1
+    local qdbus js sid
     qdbus=$(command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus || command -v qdbus-qt5) || return 1
-    js=$(mktemp -p "${XDG_RUNTIME_DIR:-/tmp}" odysseus-focus.XXXXXX.js) || return 1
-    cat >"$js" <<EOF
-// Plasma 6: windowList()/activeWindow; Plasma 5: clientList()/activeClient
-const windows = workspace.windowList ? workspace.windowList() : workspace.clientList();
-for (const w of windows) {
-    if (w.resourceClass === "$cls") {
-        w.minimized = false;
-        if (workspace.windowList) workspace.activeWindow = w; else workspace.activeClient = w;
-        break;
-    }
-}
-EOF
-    "$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript odysseus-focus >/dev/null 2>&1
-    sid=$("$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$js" odysseus-focus 2>/dev/null)
+    js=$(mktemp -p "${XDG_RUNTIME_DIR:-/tmp}" "$1.XXXXXX.js") || return 1
+    printf '%s\n' "$2" >"$js"
+    "$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "$1" >/dev/null 2>&1
+    sid=$("$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$js" "$1" 2>/dev/null)
     [ -n "$sid" ] && [ "$sid" != -1 ] && "$qdbus" org.kde.KWin "/Scripting/Script$sid" org.kde.kwin.Script.run >/dev/null 2>&1
-    "$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript odysseus-focus >/dev/null 2>&1
+    "$qdbus" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "$1" >/dev/null 2>&1
     rm -f "$js"
     [ -n "$sid" ] && [ "$sid" != -1 ]
+}
+
+# Plasma 6: windowList()/activeWindow; Plasma 5: clientList()/activeClient
+KWIN_WINDOWS='(workspace.windowList ? workspace.windowList() : workspace.clientList())'
+
+# KDE Plasma: if the Odysseus window is already open, bring it to the front instead of opening a
+# second one (the browser would open another --app window).
+focus_window() {
+    local pid
+    pid=$(window_pid) || return 1
+    kwin_run odysseus-focus "for (const w of $KWIN_WINDOWS) if (w.pid === $pid) {
+    w.minimized = false;
+    if (workspace.windowList) workspace.activeWindow = w; else workspace.activeClient = w;
+}"
+}
+
+# Stop means "done with Odysseus": close its window too. On KDE Plasma, through KWin, like its close
+# button; elsewhere, or if it is still open a few seconds later, the browser running our profile gets
+# SIGTERM (a normal shutdown for Chromium-family browsers).
+close_window() {
+    local pid
+    pid=$(window_pid) || return 0
+    kwin_run odysseus-close "for (const w of $KWIN_WINDOWS) if (w.pid === $pid) w.closeWindow();"
+    for ((i = 0; i < 50; i++)); do
+        window_pid >/dev/null || return 0
+        sleep 0.1
+    done
+    pkill -TERM -u "$(id -u)" -f -- "--user-data-dir=$ODYSSEUS_PROFILE( |\$)"
+    return 0
 }
 
 browser() {   # the browser command line (ODYSSEUS_BROWSER may carry arguments)
@@ -188,7 +207,9 @@ launcher() {
 
 case "${1:-}" in
     --start) start ;;
-    --stop) stop ;;
+    --stop)    # --keep-window: leave the app window open (restart)
+        [ "${2:-}" = --keep-window ] || close_window
+        stop ;;
     --status)
         if responds; then echo running; elif [ -n "$(container)" ]; then echo starting; else echo stopped; fi ;;
     --started-at) started_at ;;
@@ -210,6 +231,6 @@ case "${1:-}" in
         read -ra bcmd <<<"$b"
         exec "${bcmd[@]}" --user-data-dir="$ODYSSEUS_PROFILE" --app="$ODYSSEUS_URL/" \
             --no-first-run --no-default-browser-check >/dev/null 2>&1 ;;
-    -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "usage: odysseus-app [--start|--stop|--status|--started-at|--logs|--help]" >&2; exit 2 ;;
 esac

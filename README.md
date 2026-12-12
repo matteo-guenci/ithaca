@@ -36,13 +36,15 @@ in the tray menu turns it off, and the sailboats in the tray and on the taskbar 
 <sub>(An illustration drawn by [`docs/make-demo.py`](docs/make-demo.py), not a screen recording.)</sub>
 
 <p align="center">
-  <img src="docs/icons.gif" width="480"
-       alt="Screen recording, close-up of the taskbar launcher and the tray icon: grey, blinking while starting, coloured while running, grey again after Stop">
+  <img src="docs/icons.gif" width="420"
+       alt="Close-up of the taskbar launcher and the tray icon: grey while off, the tray icon blinking while Odysseus starts, both coloured while it runs, the taskbar button highlighted while the window is open, grey again after Stop">
 </p>
 
-The real thing, recorded on KDE Plasma 6. Both icons start grey while Odysseus is off. The tray icon
-blinks while Odysseus starts, both turn coloured once it runs, and the taskbar launcher becomes the
-app's window. After *Stop* they go grey again.
+Close-up of the two icons. Both are grey while Odysseus is off. The tray icon blinks while Odysseus
+starts, both turn coloured once it runs, and the taskbar button lights up while the window is open.
+After *Stop* they go grey again.
+<sub>(A reconstruction with the real icon files on a KDE Plasma style panel, drawn by
+[`docs/make-icons.py`](docs/make-icons.py).)</sub>
 
 ## What you get
 
@@ -315,8 +317,9 @@ Odysseus itself: the checkout, containers and data stay as they are.
 
 All the real work is done by **[Odysseus](https://github.com/odysseus-dev/odysseus)**, the
 self-hosted AI workspace by its authors, released under the AGPL-3.0 license. Ithaca only gives it a
-home on the desktop. It does not redistribute any Odysseus code or assets: the sailboat icon is
-copied from your own Odysseus checkout when you install.
+home on the desktop. It does not redistribute any Odysseus code. The only Odysseus asset in this
+repository is its sailboat icon, shown in the close-up `docs/icons.gif` (© the Odysseus authors,
+AGPL-3.0). The icon your desktop uses is copied from your own Odysseus checkout when you install.
 
 ## License
 

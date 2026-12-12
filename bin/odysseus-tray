@@ -179,8 +179,9 @@ class Menu:
             props["icon-name"] = e["icon"]
         if e.get("icon_data"):
             props["icon-data"] = e["icon_data"]
-        if e.get("enabled") is False:
-            props["enabled"] = False
+        # always explicit: the tray host merges property updates, so leaving "enabled" out when an item
+        # becomes active again would keep it greyed out (it only drops properties listed as removed)
+        props["enabled"] = e.get("enabled") is not False
         if e.get("action"):
             self.actions[i] = e["action"]
         self.items[i] = (props, [])
